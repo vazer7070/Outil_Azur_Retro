@@ -37,7 +37,7 @@ namespace Outil_Azur_complet.Bot.Panels
         private GuildTab tab = GuildTab.Members;
         private GuildTabStrip tabs;
         private PictureBox emblemBox;
-        private Label nameLabel, levelLabel, countLabel, status, boostPoints, boostLife, boostDamage, boostCount, collectorsInfo, paddocksInfo, housesInfo;
+        private Label nameLabel, levelLabel, countLabel, status, boostPoints, boostLife, boostDamage, boostCount, collectorsInfo, paddocksInfo, housesInfo, paddockMounts;
         private Panel[] pages;
         private GuildMemberList members;
         private GuildMemberSheet sheet;
@@ -53,9 +53,13 @@ namespace Outil_Azur_complet.Bot.Panels
         private GameSession session;
         private PanelHost watched;
         private Form inviteDialog;
-        private string inviteShown, emblemShown;
-        private Bitmap emblemImage;
-        private int emblemRequest;
+        private string inviteShown, emblemShown, previewShown;
+        private Bitmap emblemImage, previewImage;
+        private int emblemRequest, previewRequest;
+        private PictureBox createPreview;
+        private bool creationSeen;
+        /// <summary>Côté de l'aperçu de l'emblème du panneau de création (le composant <c>Emblem</c> de <c>CreateGuild</c>).</summary>
+        private const int PreviewSize = 64;
         private IReadOnlyList<GuildCollector> shownCollectors;
         private IReadOnlyList<GuildPaddock> shownPaddocks;
         private IReadOnlyList<GuildHouse> shownHouses;
@@ -183,16 +187,21 @@ namespace Outil_Azur_complet.Bot.Panels
         {
             var panel = new Panel { Dock = DockStyle.Fill, BackColor = BotUi.Paper, Margin = new Padding(0) };
             paddocksInfo = MakeLabel(string.Empty, 8.25f); paddocksInfo.Dock = DockStyle.Top; paddocksInfo.Height = 20; paddocksInfo.ForeColor = BotUi.Muted; paddocksInfo.Name = "guild-paddocks-info";
-            paddocks = MakeList(8.25f, GuildTexts.Get("MOUNT_PARK", "Enclos"), "Taille", "Objets", "Montures");
-            paddocks.Columns[0].Width = 150; paddocks.Columns[1].Width = 50; paddocks.Columns[2].Width = 50; paddocks.Columns[3].Width = 130; paddocks.Name = "guild-paddocks";
-            paddocks.SelectedIndexChanged += (s, e) => UpdateButtons();
+            // Colonnes de GuildMountParkViewer (LOCALISATION, MOUTPARK_ITEM, MOUNTS) ; l'infobulle d'une ligne est celle que le client ouvre
+            // au survol des montures, reprise sous la liste pour l'enclos sélectionné.
+            paddocks = MakeList(8.25f, GuildTexts.Get("LOCALISATION", "Lieu"), GuildTexts.Get("MOUTPARK_ITEM", "Objets"), GuildTexts.Get("MOUNTS", "Montures"));
+            paddocks.Columns[0].Width = 170; paddocks.Columns[1].Width = 70; paddocks.Columns[2].Width = 140; paddocks.Name = "guild-paddocks";
+            paddocks.ShowItemToolTips = true;
+            paddocks.SelectedIndexChanged += (s, e) => { UpdateButtons(); UpdatePaddockMounts(); };
+            paddockMounts = MakeLabel(string.Empty, 8.25f); paddockMounts.Dock = DockStyle.Bottom; paddockMounts.Height = 52; paddockMounts.Name = "guild-paddock-mounts";
+            paddockMounts.AutoEllipsis = true; paddockMounts.TextAlign = ContentAlignment.TopLeft; paddockMounts.Padding = new Padding(2, 2, 2, 0);
             // Bouton de téléportation des lignes de MountParksViewerItem (gf<carte>), ici pour l'enclos sélectionné.
             paddockTeleport = MakeButton(GuildTexts.Get("JOIN_SMALL", "Rejoindre"), async (s, e) => await TeleportToSelectedPaddock(), false, 120);
             paddockTeleport.Name = "guild-paddock-teleport";
             tips.SetToolTip(paddockTeleport, GuildTexts.Get("GUILD_FARM_TELEPORT_TOOLTIP", "Se téléporter à cet enclos")
                 + " (potion " + GuildActions.PaddockTeleportPotionId.ToString(CultureInfo.InvariantCulture) + " consommée par le serveur)");
             var actions = BotUi.Actions(paddockTeleport); actions.Dock = DockStyle.Bottom;
-            panel.Controls.Add(paddocks); panel.Controls.Add(actions); panel.Controls.Add(paddocksInfo);
+            panel.Controls.Add(paddocks); panel.Controls.Add(paddockMounts); panel.Controls.Add(actions); panel.Controls.Add(paddocksInfo);
             return panel;
         }
 
@@ -217,6 +226,9 @@ namespace Outil_Azur_complet.Bot.Panels
         private Panel BuildCreation()
         {
             var bar = new Panel { Dock = DockStyle.Top, Height = 96, BackColor = BotUi.PaperLight, Padding = new Padding(6, 3, 6, 3), Visible = false, Name = "guild-creation" };
+            // Aperçu de l'emblème (CreateGuild._eEmblem) : recomposé hors du fil de l'interface à chaque changement de fond, de motif ou de couleur.
+            createPreview = new PictureBox { Dock = DockStyle.Right, Width = PreviewSize + 10, SizeMode = PictureBoxSizeMode.CenterImage, BackColor = BotUi.PaperLight, Name = "guild-create-preview",
+                AccessibleName = "Aperçu de l'emblème" };
             var title = MakeLabel("Création de guilde (panneau ouvert par le serveur)", 9, true); title.Dock = DockStyle.Top; title.Height = 20;
             var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 2, Margin = new Padding(0), BackColor = BotUi.PaperLight };
             for (int column = 0; column < 6; column++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, column % 2 == 0 ? 12 : 21));
@@ -236,7 +248,10 @@ namespace Outil_Azur_complet.Bot.Panels
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0), Padding = new Padding(0), BackColor = BotUi.PaperLight };
             actions.Controls.Add(createButton); actions.Controls.Add(cancelCreate);
             grid.Controls.Add(actions, 0, 1); grid.SetColumnSpan(actions, 2);
-            bar.Controls.Add(grid); bar.Controls.Add(title);
+            bar.Controls.Add(grid); bar.Controls.Add(createPreview); bar.Controls.Add(title);
+            createBack.ValueChanged += (s, e) => UpdateCreatePreview(); createUp.ValueChanged += (s, e) => UpdateCreatePreview();
+            createBackColor.TextChanged += (s, e) => UpdateCreatePreview(); createUpColor.TextChanged += (s, e) => UpdateCreatePreview();
+            bar.VisibleChanged += (s, e) => UpdateCreatePreview();
             return bar;
         }
 
@@ -277,7 +292,7 @@ namespace Outil_Azur_complet.Bot.Panels
             }
             if (session != null) session.GuildInviteReceived -= OnInviteReceived;
             if (watched != null) { watched.PanelShown -= OnPanelShown; watched.PanelClosed -= OnPanelClosed; }
-            bound = null; session = null; watched = null;
+            bound = null; session = null; watched = null; creationSeen = false;
             CloseInviteDialog();
         }
 
@@ -315,7 +330,17 @@ namespace Outil_Azur_complet.Bot.Panels
 
         // ----- Événements du modèle (fil réseau) -----
 
-        private void OnGuildChanged() => Post(RefreshView);
+        /// <summary>
+        /// Modèle changé. Quand le serveur vient d'ouvrir le panneau de création (<c>gn</c>, <c>Guild.onNew</c> charge
+        /// <c>CreateGuild</c> dans le client), le volet s'ouvre pour le montrer : sans guilde, le bouton du bandeau ne l'ouvre pas.
+        /// </summary>
+        private void OnGuildChanged() => Post(() =>
+        {
+            bool creating = bound != null && bound.CreationWindowOpen;
+            if (creating && !creationSeen) ShowUnlessServerWindow();
+            creationSeen = creating;
+            RefreshView();
+        });
 
         private void OnErrorBox(string title, string text) => Post(async () =>
         {
@@ -498,16 +523,19 @@ namespace Outil_Azur_complet.Bot.Panels
             shownPaddocks = list;
             int? selectedMap = SelectedPaddock()?.MapId;
             paddocks.BeginUpdate(); paddocks.Items.Clear();
-            foreach (GuildPaddock paddock in list)
+            // Tri de updateData : sortOn("size", NUMERIC | DESCENDING), stable ici pour les tailles égales.
+            foreach (GuildPaddock paddock in list.Select((paddock, index) => new { paddock, index }).OrderByDescending(item => item.paddock.Size)
+                .ThenBy(item => item.index).Select(item => item.paddock))
             {
                 var row = paddocks.Items.Add(paddock.Position);
-                row.SubItems.Add(paddock.Size.ToString(CultureInfo.CurrentCulture));
-                row.SubItems.Add(paddock.MaxObjects.ToString(CultureInfo.CurrentCulture));
-                row.SubItems.Add(paddock.Mounts.Count == 0 ? "–" : string.Join(", ", paddock.Mounts.Select(mount => mount.Name + " (" + mount.OwnerName + ")")));
+                row.SubItems.Add(paddock.ItemsText);
+                row.SubItems.Add(paddock.MountsCountText);
+                row.ToolTipText = paddock.MountsText;
                 row.Tag = paddock;
                 if (paddock.MapId == selectedMap) row.Selected = true;
             }
             paddocks.EndUpdate();
+            UpdatePaddockMounts();
         }
 
         private void RefreshHouses(Guild model)
@@ -546,6 +574,40 @@ namespace Outil_Azur_complet.Bot.Panels
                 }, TaskScheduler.Default);
         }
 
+        /// <summary>
+        /// Aperçu de l'emblème en cours de création : fond, motif et couleurs saisis, composés comme l'emblème d'une guilde
+        /// (<see cref="ClientAssets.Emblem(int, int, int, int, int, bool)"/>). Une couleur illisible vide l'aperçu ; rien n'est
+        /// composé tant que le panneau de création est fermé.
+        /// </summary>
+        private void UpdateCreatePreview()
+        {
+            if (createPreview == null || createPreview.IsDisposed || creationBar == null) return;
+            int backColor = ParseColor(createBackColor.Text), upColor = ParseColor(createUpColor.Text);
+            string wanted = !creationBar.Visible || backColor < 0 || upColor < 0 ? null
+                : ((int)createBack.Value).ToString(CultureInfo.InvariantCulture) + "," + backColor.ToString(CultureInfo.InvariantCulture) + ","
+                    + ((int)createUp.Value).ToString(CultureInfo.InvariantCulture) + "," + upColor.ToString(CultureInfo.InvariantCulture);
+            if (string.Equals(wanted, previewShown, StringComparison.Ordinal)) return;
+            previewShown = wanted;
+            int request = ++previewRequest;
+            if (wanted == null) { SetPreview(null); return; }
+            int back = (int)createBack.Value, up = (int)createUp.Value;
+            Task.Run(() => { try { return ClientAssets.Emblem(back, backColor, up, upColor, PreviewSize); } catch (Exception) { return null; } })
+                .ContinueWith(task =>
+                {
+                    Bitmap image = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
+                    if (!Post(() => { if (request == previewRequest) SetPreview(image); else image?.Dispose(); })) image?.Dispose();
+                }, TaskScheduler.Default);
+        }
+
+        private void SetPreview(Bitmap image)
+        {
+            if (createPreview == null || createPreview.IsDisposed) { image?.Dispose(); return; }
+            Bitmap previous = previewImage;
+            createPreview.Image = image;
+            previewImage = image;
+            previous?.Dispose();
+        }
+
         private void SetEmblem(Bitmap image)
         {
             if (emblemBox == null || emblemBox.IsDisposed) { image?.Dispose(); return; }
@@ -579,6 +641,16 @@ namespace Outil_Azur_complet.Bot.Panels
         }
 
         private GuildHouse SelectedHouse() => houses != null && houses.SelectedItems.Count == 1 ? houses.SelectedItems[0].Tag as GuildHouse : null;
+        /// <summary>Montures de l'enclos sélectionné, une par ligne : propriétaire, nom et modèle (infobulle de <c>MountParksViewerItem</c>).</summary>
+        private void UpdatePaddockMounts()
+        {
+            if (paddockMounts == null) return;
+            GuildPaddock paddock = SelectedPaddock();
+            paddockMounts.Text = paddock == null ? string.Empty
+                : paddock.Mounts.Count == 0 ? "Aucune monture dans cet enclos."
+                : string.Join("\n", paddock.Mounts.Select(mount => mount.Describe().Replace("\n", " ")));
+        }
+
         private GuildPaddock SelectedPaddock() => paddocks != null && paddocks.SelectedItems.Count == 1 ? paddocks.SelectedItems[0].Tag as GuildPaddock : null;
 
         // ----- Actions -----
@@ -697,6 +769,8 @@ namespace Outil_Azur_complet.Bot.Panels
             tips?.Dispose();
             if (emblemBox != null && !emblemBox.IsDisposed) emblemBox.Image = null;
             emblemImage?.Dispose(); emblemImage = null;
+            if (createPreview != null && !createPreview.IsDisposed) createPreview.Image = null;
+            previewImage?.Dispose(); previewImage = null; previewRequest++;
         }
     }
 

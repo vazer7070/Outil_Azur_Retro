@@ -445,6 +445,18 @@ namespace Tool_BotProtocol.Game.Guildes
         public int ModelId { get; internal set; }
         public string Name { get; internal set; } = string.Empty;
         public string OwnerName { get; internal set; } = string.Empty;
+        /// <summary>Nom du modèle (<c>rides_fr</c>, <c>RI[modèle].n</c>) ; « Monture n » sans ces textes.</summary>
+        public string ModelName
+        {
+            get
+            {
+                string name = null;
+                try { name = Montures.Mount.ModelNameOf(ModelId); } catch (Exception) { /* Table illisible : numéro du modèle. */ }
+                return string.IsNullOrEmpty(name) ? "Monture " + ModelId.ToString(CultureInfo.InvariantCulture) : name;
+            }
+        }
+        /// <summary>Une monture dans l'infobulle des enclos du client : « Monture de &lt;propriétaire&gt; : &lt;nom&gt; », puis le modèle entre parenthèses.</summary>
+        public string Describe() => GuildTexts.Get("MOUNT_OF", "Monture de {0}", OwnerName) + " : " + Name + "\n(" + ModelName + ")";
     }
 
     /// <summary>Enclos (<c>gIF</c>, <c>Guild.onInfosMountPark</c>) : <c>carte;taille;objetsMax[;modèle,nom,propriétaire,…]</c>.</summary>
@@ -455,6 +467,16 @@ namespace Tool_BotProtocol.Game.Guildes
         public int MaxObjects { get; private set; }
         public IReadOnlyList<GuildPaddockMount> Mounts { get; private set; } = new GuildPaddockMount[0];
         public string Position => GuildTexts.Position(MapId, null, null);
+        /// <summary>« n max. » de la colonne des objets (<c>MOUNTPARKS_MAX_ITEMS</c>).</summary>
+        public string ItemsText => GuildTexts.Get("MOUNTPARKS_MAX_ITEMS", "{0} au plus", MaxObjects.ToString(CultureInfo.CurrentCulture));
+        /// <summary>« n sur taille » de la colonne des montures (<c>MOUNTPARKS_CURRENT_MOUNTS</c>).</summary>
+        public string MountsCountText => GuildTexts.Get("MOUNTPARKS_CURRENT_MOUNTS", "{0} monture(s) sur {1}",
+            Mounts.Count.ToString(CultureInfo.CurrentCulture), Size.ToString(CultureInfo.CurrentCulture));
+        /// <summary>
+        /// Infobulle de la colonne des montures (<c>MountParksViewerItem.over</c>) : une monture par paragraphe, vide sans
+        /// monture (le client n'ouvre alors aucune infobulle).
+        /// </summary>
+        public string MountsText => string.Join("\n\n", Mounts.Select(mount => mount.Describe()));
 
         public static bool TryParse(string entry, out GuildPaddock paddock)
         {

@@ -61,10 +61,10 @@ internal static class BotGuildSmoke
     private static object Get(object target, string field) => target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
     private static IEnumerable<Control> All(Control value) { yield return value; foreach (Control child in value.Controls) foreach (var nested in All(child)) yield return nested; }
     private static Control Find(Control root, string name) => All(root).First(control => control.Name == name);
-    private static void PumpUntil(Func<bool> done, int seconds = 6)
+    private static void PumpUntil(Func<bool> done, int seconds = 6, string label = null)
     {
         DateTime end = DateTime.UtcNow.AddSeconds(seconds);
-        while (!done()) { if (DateTime.UtcNow > end) throw new TimeoutException("Guild loopback timed out"); Application.DoEvents(); Thread.Sleep(5); }
+        while (!done()) { if (DateTime.UtcNow > end) throw new TimeoutException("Guild loopback timed out" + (label == null ? string.Empty : " (" + label + ")")); Application.DoEvents(); Thread.Sleep(5); }
         Application.DoEvents();
     }
     private static void Complete(Task task) { PumpUntil(() => task.IsCompleted); task.GetAwaiter().GetResult(); }
@@ -589,6 +589,20 @@ internal static class BotGuildSmoke
                         ((ListView)Get(panel, "paddocks")).Items[0].Selected = true; Application.DoEvents();
                         Check(Find(form, "guild-paddock-teleport").Enabled, "Paddock teleport is not enabled for a selected paddock");
                         Click(Find(form, "guild-paddock-teleport")); Check(Read(peer) == "gf900092", "Paddock teleport does not send gf<map>");
+                        // X37 : colonnes de GuildMountParkViewer (lieu, objets, montures), tri par taille décroissante, et montures de
+                        // l'enclos (propriétaire, nom, modèle) dans l'infobulle de la ligne et sous la liste.
+                        var paddockList = (ListView)Get(panel, "paddocks");
+                        Check(paddockList.Columns.Count == 3 && paddockList.ShowItemToolTips && ((GuildPaddock)paddockList.Items[0].Tag).Size == 5 && ((GuildPaddock)paddockList.Items[1].Tag).Size == 0,
+                            "Paddocks are not listed like GuildMountParkViewer, largest first");
+                        Check(paddockList.Items[0].SubItems[1].Text == "3 au plus" && paddockList.Items[0].SubItems[2].Text == "1 monture(s) sur 5" && paddockList.Items[1].SubItems[2].Text == "0 monture(s) sur 0",
+                            "Paddock columns differ: " + paddockList.Items[0].SubItems[1].Text + " | " + paddockList.Items[0].SubItems[2].Text);
+                        Check(paddockList.Items[0].ToolTipText == "Monture de Propriétaire fictif : Dragodinde fictive\n(Monture 20)" && paddockList.Items[1].ToolTipText == string.Empty,
+                            "Paddock mounts tooltip differs: " + paddockList.Items[0].ToolTipText);
+                        Check(Find(form, "guild-paddock-mounts").Text == "Monture de Propriétaire fictif : Dragodinde fictive (Monture 20)", "Mounts of the selected paddock are not listed: " + Find(form, "guild-paddock-mounts").Text);
+                        paddockList.Items[0].Selected = false; paddockList.Items[1].Selected = true; Application.DoEvents();
+                        Check(Find(form, "guild-paddock-mounts").Text == "Aucune monture dans cet enclos.", "An empty paddock does not say so");
+                        paddockList.Items[1].Selected = false; Application.DoEvents();
+                        Check(Find(form, "guild-paddock-mounts").Text == string.Empty, "Mounts stayed listed without a selected paddock");
                         panel.Tabs.ClickTab(GuildTab.Houses); Check(Read(peer) == "gIH", "Houses tab does not send gIH");
                         FeedFromNetwork(account, Houses); PumpUntil(() => ((ListView)Get(panel, "houses")).Items.Count == 2);
                         // X14 : « Rejoindre » visible seulement pour une maison qui partage la téléportation (droit 128) → gh<id>.
@@ -669,6 +683,47 @@ internal static class BotGuildSmoke
                             "Menus still offer guild actions without a guild");
                         Check(!Sent(guild.TeleportToHouseAsync(9)) && !Sent(guild.TeleportToPaddockAsync(900092)), "Teleports were accepted without a guild");
                         NoPacket(peer, "A refused action reached the server");
+
+                        // X37 : volet Maison, emblème de la guilde qui partage la maison (hP), composé hors du fil de l'interface ; caché sans guilde.
+                        var housePanel = drawer.Get<HouseIndoorPanel>();
+                        Feed(account, "hP77|Voisin fictif;1;Guilde fictive;3," + Base36(BackColor) + ",5," + Base36(UpColor));
+                        FeedFromNetwork(account, "hCK77|15000"); PumpUntil(() => drawer.Current == housePanel, label: "house panel");
+                        var houseEmblem = (PictureBox)Find(form, "house-guild-emblem");
+                        PumpUntil(() => houseEmblem.Visible && houseEmblem.Image != null, label: "house emblem");
+                        using (var shown = new Bitmap(houseEmblem.Image))
+                            Check(shown.Width == 40 && Near(shown.GetPixel(20, 20), Color.FromArgb(0xD0, 0x20, 0x20)) && Near(shown.GetPixel(3, 20), Color.FromArgb(0x20, 0xB0, 0x40)),
+                                "The guild emblem of the house is not composed from hP");
+                        Check(((Label)Get(housePanel, "houseOwner")).Text.Contains("Guilde fictive"), "The house panel does not name the guild of the house");
+                        Feed(account, "hP77|Voisin fictif;1"); FeedFromNetwork(account, "hCK77|15000");
+                        PumpUntil(() => !houseEmblem.Visible && houseEmblem.Image == null, label: "house emblem hidden");
+                        Feed(account, "hP77|Voisin fictif;1;Guilde fictive;zz"); FeedFromNetwork(account, "hCK77|15000");
+                        Application.DoEvents(); Thread.Sleep(150); Application.DoEvents();
+                        Check(!houseEmblem.Visible, "An unreadable emblem was drawn");
+                        FeedFromNetwork(account, "hV"); PumpUntil(() => !drawer.IsOpen(housePanel), label: "house panel closed");
+                        NoPacket(peer, "The house emblem sent a packet");
+
+                        // X37 : aperçu de l'emblème du panneau de création (gn), recomposé à chaque changement ; une couleur illisible le vide.
+                        var preview = (PictureBox)Find(form, "guild-create-preview");
+                        Check(preview.Image == null, "The emblem preview is drawn although the creation panel is closed");
+                        FeedFromNetwork(account, "gn"); PumpUntil(() => Find(form, "guild-creation").Visible, label: "creation panel");
+                        ((NumericUpDown)Find(form, "guild-create-back")).Value = 3; ((NumericUpDown)Find(form, "guild-create-up")).Value = 5;
+                        Find(form, "guild-create-back-color").Text = BackColor.ToString("X6"); Find(form, "guild-create-up-color").Text = UpColor.ToString("X6");
+                        Func<Color, bool> previewIs = centre =>
+                        {
+                            if (preview.Image == null) return false;
+                            using (var shown = new Bitmap(preview.Image)) return shown.Width == 64 && Near(shown.GetPixel(32, 32), centre);
+                        };
+                        PumpUntil(() => previewIs(Color.FromArgb(0xD0, 0x20, 0x20)), label: "emblem preview");
+                        using (var shown = new Bitmap(preview.Image))
+                            Check(Near(shown.GetPixel(5, 32), Color.FromArgb(0x20, 0xB0, 0x40)), "The emblem preview does not draw the chosen background colour");
+                        Find(form, "guild-create-up-color").Text = "2040D0";
+                        PumpUntil(() => previewIs(Color.FromArgb(0x20, 0x40, 0xD0)), label: "emblem preview, other colour");
+                        Find(form, "guild-create-up-color").Text = "zz";
+                        PumpUntil(() => preview.Image == null, label: "emblem preview, unreadable colour");
+                        Find(form, "guild-create-up-color").Text = UpColor.ToString("X6");
+                        PumpUntil(() => previewIs(Color.FromArgb(0xD0, 0x20, 0x20)), label: "emblem preview, colour restored");
+                        NoPacket(peer, "The emblem preview sent a packet");
+                        FeedFromNetwork(account, "gV"); PumpUntil(() => !Find(form, "guild-creation").Visible && preview.Image == null, label: "creation panel closed");
                         form.Close();
                     }
                     Check(BotDialogs.OpenDialogs.Count == 0, "A dialog survived the game window");

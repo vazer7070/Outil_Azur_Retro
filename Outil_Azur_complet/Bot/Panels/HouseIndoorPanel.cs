@@ -18,6 +18,8 @@ namespace Outil_Azur_complet.Bot.Panels
     /// paramètres de la maison de guilde (<c>GUILD_HOUSE_CONFIGURATION</c> : <c>hG</c>, <c>hG+</c>, <c>hG-</c>, <c>hG&lt;droits&gt;</c>) et fenêtre
     /// de vente (<c>HouseSale</c>, ouverte sur <c>hCK&lt;id&gt;|&lt;prix&gt;</c>) : le propriétaire fixe le prix (<c>hS&lt;prix&gt;</c>) ou annule la vente
     /// (<c>hS0</c>, <c>CANCEL_THE_SALE</c>), un visiteur achète (<c>DO_U_BUY_HOUSE</c> puis <c>hB&lt;prix&gt;</c>), Fermer (ou ×/Échap) envoie <c>hV</c>.
+    /// L'emblème de la guilde qui partage la maison (<c>hP</c>, <c>hG</c>) est composé hors du fil de l'interface et dessiné à
+    /// côté de son nom (lot X37).
     /// </summary>
     public sealed class HouseIndoorPanel : GamePanel
     {
@@ -33,6 +35,12 @@ namespace Outil_Azur_complet.Bot.Panels
         private HouseActions bound;
         private bool wasOpen;
         private Form buyDialog;
+        /// <summary>Côté de l'emblème de guilde de l'en-tête.</summary>
+        private const int EmblemSize = 40;
+        private PictureBox guildEmblem;
+        private Bitmap emblemImage;
+        private string emblemShown;
+        private int emblemRequest;
 
         public override string Title => HouseTexts.Text("HOUSE_WORD", "Maison");
         public override Image Icon => ClientAssets.Icon("UI_HouseIndoor", 24) ?? ClientAssets.Icon("icone-carte", 24);
@@ -47,8 +55,14 @@ namespace Outil_Azur_complet.Bot.Panels
             var page = Page();
             var sheet = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true, BackColor = BotUi.Paper, Margin = new Padding(0) };
             sheet.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            houseTitle = Row(sheet, MakeLabel(HouseTexts.Text("HOUSE_WORD", "Maison"), 11, true), 26);
-            houseOwner = Row(sheet, MakeLabel(string.Empty, 9), 20);
+            // En-tête : nom et propriétaire, emblème de la guilde à droite quand la maison en porte un.
+            var header = new Panel { Dock = DockStyle.Fill, Height = 46, BackColor = BotUi.Paper, Margin = new Padding(0) };
+            houseTitle = MakeLabel(HouseTexts.Text("HOUSE_WORD", "Maison"), 11, true); houseTitle.Dock = DockStyle.Top; houseTitle.Height = 26;
+            houseOwner = MakeLabel(string.Empty, 9); houseOwner.Dock = DockStyle.Top; houseOwner.Height = 20;
+            guildEmblem = new PictureBox { Dock = DockStyle.Right, Width = EmblemSize + 6, SizeMode = PictureBoxSizeMode.CenterImage, BackColor = BotUi.Paper, Visible = false,
+                Name = "house-guild-emblem", AccessibleName = "Emblème de la guilde" };
+            header.Controls.Add(houseOwner); header.Controls.Add(houseTitle); header.Controls.Add(guildEmblem);
+            AddRow(sheet, header, 46);
             houseDescription = Row(sheet, MakeLabel(string.Empty, 9), 58); houseDescription.ForeColor = BotUi.Muted;
             indoorActions = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 76, WrapContents = true, BackColor = BotUi.Paper, Margin = new Padding(0, 4, 0, 4), AccessibleName = "Menu intérieur" };
             foreach (short skill in HouseTexts.IndoorSkills())
@@ -152,6 +166,7 @@ namespace Outil_Azur_complet.Bot.Panels
             houseOwner.Text = shown == null ? "Aucune maison sur cette carte." : shown.OwnerLine() + (shown.IsGuildHouse ? " · " + shown.GuildName : string.Empty)
                 + (shown.IsForSale && shown.Price > 0 ? " · en vente à " + shown.Price.ToString("N0", CultureInfo.CurrentCulture) + " kamas" : string.Empty);
             houseDescription.Text = shown?.Description ?? string.Empty;
+            UpdateEmblem(shown != null && shown.IsGuildHouse ? shown.GuildEmblem : null);
             // Menu intérieur : seulement chez soi (isAtHome), états des compétences comme HouseIndoor.
             bool atHome = current != null && current.LocalOwner;
             foreach (var pair in indoorButtons)
@@ -188,6 +203,45 @@ namespace Outil_Azur_complet.Bot.Panels
             }
             houseStatus.Text = (shown == null ? NoHouseText : string.Empty) + (houses.LastMessage.Length > 0 ? (shown == null ? "\n" : string.Empty) + houses.LastMessage : string.Empty);
             if (houseStatus.Text.Length == 0) houseStatus.Text = atHome ? "Chez vous : le menu intérieur envoie GA507<compétence>." : "Maison d'un autre joueur.";
+        }
+
+        /// <summary>
+        /// Emblème « fond,couleur,motif,couleur » (base 36) de la guilde de la maison : composé sur le pool de fils
+        /// (<see cref="ClientAssets.Emblem(string, int, bool)"/> lit des PNG), posé par la fenêtre de jeu ; caché sans emblème
+        /// ou si ses images manquent.
+        /// </summary>
+        private void UpdateEmblem(string emblem)
+        {
+            if (guildEmblem == null || guildEmblem.IsDisposed) return;
+            if (string.IsNullOrEmpty(emblem)) emblem = null;
+            if (string.Equals(emblem, emblemShown, StringComparison.Ordinal)) return;
+            emblemShown = emblem;
+            int request = ++emblemRequest;
+            if (emblem == null) { SetEmblem(null); return; }
+            Task.Run(() => { try { return ClientAssets.Emblem(emblem, EmblemSize); } catch (Exception) { return null; } })
+                .ContinueWith(task =>
+                {
+                    Bitmap image = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
+                    if (!ExchangePanel.PostToForm(Host, () => { if (!IsDisposed && request == emblemRequest) SetEmblem(image); else image?.Dispose(); })) image?.Dispose();
+                }, TaskScheduler.Default);
+        }
+
+        private void SetEmblem(Bitmap image)
+        {
+            if (guildEmblem == null || guildEmblem.IsDisposed) { image?.Dispose(); return; }
+            Bitmap previous = emblemImage;
+            guildEmblem.Image = image;
+            guildEmblem.Visible = image != null;
+            emblemImage = image;
+            previous?.Dispose();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing) return;
+            emblemRequest++;
+            if (guildEmblem != null && !guildEmblem.IsDisposed) guildEmblem.Image = null;
+            emblemImage?.Dispose(); emblemImage = null;
         }
 
         protected internal override bool OnUserClose()
