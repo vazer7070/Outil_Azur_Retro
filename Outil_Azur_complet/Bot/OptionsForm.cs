@@ -22,7 +22,7 @@ namespace Outil_Azur_complet.Bot
             { "Transparency", "SpriteInfos", "SpriteMove" };
 
         private static readonly string[] GeneralOptions = { "BannerShortcuts", "ChatEffects", "TimestampInChat", "CensorshipFilter", "ViewAllMonsterInGroup", "ConfirmDropItem" };
-        private static readonly string[] DisplayOptions = { "Grid", "MapInfos", "Transparency", "SpriteInfos", "SpriteMove", "PointsOverHead", "Aura", "AdvancedLineOfSight" };
+        private static readonly string[] DisplayOptions = { "Grid", "MapInfos", "Transparency", "SpriteInfos", "SpriteMove", "PointsOverHead", "Aura", "AdvancedLineOfSight", "Buff" };
 
         private readonly BotOptions options;
         private readonly Dictionary<string, CheckBox> checks = new Dictionary<string, CheckBox>(StringComparer.Ordinal);
@@ -302,6 +302,7 @@ namespace Outil_Azur_complet.Bot
                 case "ChatEffects": return Lang("OPTION_CHATEFFECTS", "Afficher les infos de combat dans le chat");
                 case "PointsOverHead": return Lang("OPTION_POINTSOVERHEAD", "Afficher les valeurs au dessus des persos");
                 case "Aura": return Lang("OPTION_AURA", "Afficher les auras des joueurs");
+                case "Buff": return Lang("OPTION_BUFF", "Afficher les envoûtements hors combat");
                 case "ViewAllMonsterInGroup": return Lang("OPTION_VIEWALLMONSTERINGROUP", "Afficher tous les monstres d'un groupe");
                 case "TimestampInChat": return Lang("OPTION_USE_CHATTIMESTAMP", "Afficher l'heure de réception des messages dans le chat");
                 case "BannerShortcuts": return Lang("OPTION_BANNERSHORTCUTS", "Activer les raccourcis (caractéristiques, inventaire, ...)");

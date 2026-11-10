@@ -369,6 +369,7 @@
     <Compile Include="Bot\Panels\CrafterListPanel.cs" />
     <Compile Include="Bot\Panels\JournalPanel.cs" />
     <Compile Include="Bot\Panels\FightResultPanel.cs" />
+    <Compile Include="Bot\Panels\FighterInfoPanel.cs" />
     <Compile Include="Bot\Panels\MerchantPanel.cs" />
     <Compile Include="Bot\Panels\HouseIndoorPanel.cs" />
     <Compile Include="Bot\Panels\WorldMapPanel.cs" />
@@ -452,6 +453,10 @@
     <Compile Include="Bot\Controls\Fight\ChallengePanel.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="Bot\Controls\Fight\BuffBar.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Bot\Controls\Fight\EffectIconArt.cs" />
     <Compile Include="Bot\Controls\WorldMapView.cs">
       <SubType>Component</SubType>
     </Compile>

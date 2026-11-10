@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
+using Outil_Azur_complet.Bot.Controls.Fight;
 using Tool_BotProtocol.Game.Chat;
 using Tool_BotProtocol.Game.Combats;
 using Tool_BotProtocol.Game.Data;
@@ -125,6 +126,34 @@ namespace Outil_Azur_complet.Bot.Controls
         {
             get => showMonstersTooltip;
             set { showMonstersTooltip = value; Invalidate(); }
+        }
+
+        private int? effectsFighterId;
+        /// <summary>
+        /// Combattant dont les icônes d'effets sont dessinées au-dessus du sprite (lot X10) : <c>EffectsOverHead</c> du client, montré
+        /// par <c>showEffects(true)</c> quand la souris passe sur son portrait de la ligne de temps. <c>null</c> : aucun.
+        /// </summary>
+        public int? EffectsFighterId
+        {
+            get => effectsFighterId;
+            set { if (effectsFighterId == value) return; effectsFighterId = value; Invalidate(); }
+        }
+
+        /// <summary>
+        /// Icônes d'effets d'un combattant comme <c>EffectsOverHead.draw</c> : une par numéro d'effet (dans l'ordre de réception),
+        /// avec le nombre d'effets de ce numéro (une seconde icône décalée de 3 px quand il dépasse 1).
+        /// </summary>
+        public static IReadOnlyList<KeyValuePair<FightEffect, int>> EffectOverheadIcons(IEnumerable<FightEffect> effects)
+        {
+            var icons = new List<KeyValuePair<FightEffect, int>>();
+            if (effects == null) return icons;
+            foreach (FightEffect effect in effects)
+            {
+                int index = icons.FindIndex(entry => entry.Key.EffectId == effect.EffectId);
+                if (index < 0) icons.Add(new KeyValuePair<FightEffect, int>(effect, 1));
+                else icons[index] = new KeyValuePair<FightEffect, int>(icons[index].Key, icons[index].Value + 1);
+            }
+            return icons;
         }
 
         /// <summary>La souris entre sur un acteur (ou le quitte : null). Fil de l'interface.</summary>
@@ -803,6 +832,9 @@ namespace Outil_Azur_complet.Bot.Controls
             // Options d'équipe (Go, lot X7) : une rangée d'icônes au-dessus de l'épée de l'équipe ou, en combat, de son chef, comme
             // addSpriteOverHeadItem("FightOptions") sur le sprite qui porte l'identifiant de l'équipe.
             IReadOnlyDictionary<long, FightOptions> teamOptions = Account?.Game?.Fight?.TeamOptions;
+            // Effets du combattant dont le portrait de la ligne de temps est survolé (lot X10).
+            IReadOnlyList<KeyValuePair<FightEffect, int>> effectIcons = inFight && effectsFighterId.HasValue
+                ? EffectOverheadIcons(Account.Game.Fight.GetShownEffects(effectsFighterId.Value)) : null;
             Rectangle view = ClientRectangle;
             foreach (ActorVisualState actor in actors)
             {
@@ -814,7 +846,8 @@ namespace Outil_Azur_complet.Bot.Controls
                 int emote = sword ? 0 : actor.EmoteIcon;
                 string[] optionIcons = optionTeam.HasValue && teamOptions != null && teamOptions.TryGetValue(optionTeam.Value, out FightOptions teamOption)
                     ? FightOptionIconFiles(teamOption) : new string[0];
-                if (!showText && !smiley.HasValue && emote <= 0 && optionIcons.Length == 0) continue;
+                bool showEffects = effectIcons != null && effectIcons.Count > 0 && !sword && actor.MemberIndex < 0 && actor.ActorId == effectsFighterId.Value;
+                if (!showText && !smiley.HasValue && emote <= 0 && optionIcons.Length == 0 && !showEffects) continue;
                 OverheadContent content = null;
                 if (showText)
                 {
@@ -824,7 +857,9 @@ namespace Outil_Azur_complet.Bot.Controls
                 Size text = content == null ? Size.Empty : OverheadLayer.Measure(graphics, content);
                 int icons = (smiley.HasValue ? 1 : 0) + (emote > 0 ? 1 : 0);
                 int optionsWidth = optionIcons.Length * FightOptionIconWidth, optionsHeight = optionIcons.Length > 0 ? FightOptionIconHeight : 0;
-                var stack = new Size(Math.Max(Math.Max(text.Width, icons > 0 ? BubbleLayer.IconSize : 0), optionsWidth), text.Height + icons * BubbleLayer.IconSize + optionsHeight);
+                int effectsWidth = showEffects ? effectIcons.Count * EffectIconArt.OverheadStep : 0, effectsHeight = showEffects ? EffectIconArt.OverheadStep : 0;
+                var stack = new Size(Math.Max(Math.Max(Math.Max(text.Width, icons > 0 ? BubbleLayer.IconSize : 0), optionsWidth), effectsWidth),
+                    text.Height + icons * BubbleLayer.IconSize + optionsHeight + effectsHeight);
                 float height = actor.HasSprite ? actor.Pose.Sheet.FrameHeight * actor.ScaleY / 100f : 30;
                 Point corner = OverheadLayer.Place(actor.ScreenPosition, height, stack, viewScale, view);
                 int bottom = corner.Y + stack.Height;
@@ -855,6 +890,20 @@ namespace Outil_Azur_complet.Bot.Controls
                         Bitmap image = overheadImages.File(optionIcons[i]);
                         int iconWidth = image == null ? FightOptionIconWidth : Math.Max(1, image.Width / 2), iconHeight = image == null ? FightOptionIconWidth : Math.Max(1, image.Height / 2);
                         DrawIcon(graphics, optionIcons[i], new Rectangle(left + i * FightOptionIconWidth + (FightOptionIconWidth - iconWidth) / 2, bottom - iconHeight, iconWidth, iconHeight));
+                    }
+                    bottom -= optionsHeight;
+                }
+                if (showEffects)
+                {
+                    // EffectsOverHead : conteneur centré (_x = -(n × ICON_WIDTH) / 2), une icône de 16 px tous les 20 px ; plusieurs
+                    // effets du même numéro : la même icône une seconde fois derrière, décalée de (3, 3).
+                    int left = centerX - effectsWidth / 2, top = bottom - effectsHeight + EffectIconArt.SignOverhang;
+                    for (int i = 0; i < effectIcons.Count; i++)
+                    {
+                        Bitmap image = EffectIconArt.TryGet(effectIcons[i].Key, this);
+                        var box = new Rectangle(left + i * EffectIconArt.OverheadStep + EffectIconArt.SignOverhang, top, EffectIconArt.IconSize, EffectIconArt.IconSize);
+                        if (effectIcons[i].Value > 1) EffectIconArt.Draw(graphics, image, new Rectangle(box.X + 3, box.Y + 3, box.Width, box.Height));
+                        EffectIconArt.Draw(graphics, image, box);
                     }
                 }
             }

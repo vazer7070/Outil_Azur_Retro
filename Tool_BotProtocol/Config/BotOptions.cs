@@ -55,7 +55,7 @@ namespace Tool_BotProtocol.Config
             Pair("Grid", false), Pair("Transparency", false), Pair("SpriteInfos", true), Pair("SpriteMove", true),
             Pair("MapInfos", true), Pair("ChatEffects", true), Pair("PointsOverHead", true), Pair("Aura", true), Pair("ViewAllMonsterInGroup", true),
             Pair("TimestampInChat", true), Pair("BannerShortcuts", true), Pair("CensorshipFilter", true), Pair("ConfirmDropItem", true),
-            Pair("AdvancedLineOfSight", true),
+            Pair("AdvancedLineOfSight", true), Pair("Buff", true),
             Pair("DefaultQuality", "high"), Pair("BannerGaugeMode", "xp"), Pair("BannerIllustrationMode", "artwork"),
         };
 
@@ -118,6 +118,8 @@ namespace Tool_BotProtocol.Config
         public bool ViewAllMonsterInGroup { get => GetBool("ViewAllMonsterInGroup"); set => Set("ViewAllMonsterInGroup", value); }
         public bool TimestampInChat { get => GetBool("TimestampInChat"); set => Set("TimestampInChat", value); }
         public bool BannerShortcuts { get => GetBool("BannerShortcuts"); set => Set("BannerShortcuts", value); }
+        /// <summary>Option <c>Buff</c> du client (<c>OPTION_BUFF</c>, raccourci <c>BUFF</c>) : barre des envoûtements, objets en position 20 à 27 (lot X10).</summary>
+        public bool Buff { get => GetBool("Buff"); set => Set("Buff", value); }
         public bool CensorshipFilter { get => GetBool("CensorshipFilter"); set => Set("CensorshipFilter", value); }
         /// <summary>
         /// Option <c>ConfirmDropItem</c> du client (vraie par défaut, lot X12) : jeter un objet au sol passe par la question
