@@ -19,6 +19,7 @@ using Tool_BotProtocol.Frames.Messages;
 using Tool_BotProtocol.Game.Accounts;
 using Tool_BotProtocol.Game.Actions;
 using Tool_BotProtocol.Game.Alignement;
+using Tool_BotProtocol.Game.Chat;
 using Tool_BotProtocol.Game.Data;
 using Tool_BotProtocol.Game.Guildes;
 using Tool_BotProtocol.Game.Habitat;
@@ -26,6 +27,7 @@ using Tool_BotProtocol.Game.Interactions;
 using Tool_BotProtocol.Game.Maps;
 using Tool_BotProtocol.Game.Maps.Entities;
 using Tool_BotProtocol.Game.Maps.Interfaces;
+using Tool_BotProtocol.Game.Social;
 
 // Actions sur les joueurs, groupes et combats de la carte (lot M4) : menus d'un joueur, d'un groupe de monstres et des
 // épées d'un combat, duels (GA900/901/902 et boîtes Oui/Non/Ignorer, Annuler), refus GA;903, agression GA;906,
@@ -154,7 +156,7 @@ internal static class BotMapActionsSmoke
                         NoPacket(peer, "Opening the game window sent a packet");
                         var feedback = new List<string>(); host.Feedback += feedback.Add;
 
-                        PlayerMenu(account, peer, actions, view, player, guarded);
+                        PlayerMenu(folder, account, peer, actions, view, player, guarded);
                         LeftClicks(account, peer, view);
                         ChallengeDialogs(account, peer, actions, feedback);
                         GroupMenu(account, peer, view, group);
@@ -338,12 +340,84 @@ internal static class BotMapActionsSmoke
         NoPacket(peer, "Collector and prism checks sent extra packets");
     }
 
+    /// <summary>
+    /// Lot X37 : « Ignorer pour la session », ligne « (Ignoré(e)) » et « Ne plus ignorer ce joueur » du menu d'un joueur (liste
+    /// noire locale, aucun paquet), puis « Mettre à la porte » (<c>hQ&lt;id&gt;</c>), offert seulement chez soi.
+    /// </summary>
+    private static void IgnoreAndKick(string folder, Accounts account, Socket peer, MapActions actions, MapControl view, PlayerActor player, string[] expected)
+    {
+        Blacklist blacklist = account.Game.Interactions.Blacklist;
+        ChatService chat = account.Game.Chat;
+        int changes = 0; Action counted = () => changes++;
+        blacklist.Changed += counted;
+        try
+        {
+            Check(ReferenceEquals(Blacklist.Of(account), blacklist) && blacklist.Count == 0 && !actions.IsIgnored("Joueur fictif"), "The blacklist of the account is not empty at start");
+            int lines = chat.Messages.Count;
+            ContextMenuStrip menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
+            Item(menu, Blacklist.IgnoreForSession).PerformClick(); Application.DoEvents();
+            BlacklistEntry entry = blacklist.Entries.SingleOrDefault();
+            Check(entry != null && entry.Name == "Joueur fictif" && entry.Gfx == player.Gfx && player.Gfx > 0 && changes == 1, "Ignorer pour la session did not add the player with the look of the sprite");
+            Check(actions.IsIgnored("joueur FICTIF") && account.Game.Interactions.Party.IsIgnored("Joueur fictif") && account.Game.Interactions.Guild.IsIgnored("Joueur fictif"),
+                "The blacklist is not shared by the duel, party and guild services");
+            Check(chat.Messages.Count == lines + 1 && chat.Messages.Last().Kind == ChatMessageKind.Info && chat.Messages.Last().Text == Blacklist.TemporaryIgnored("Joueur fictif"),
+                "Ignoring from the menu did not write TEMPORARY_BLACKLISTED in the chat");
+            NoPacket(peer, "Ignoring a player sent a packet although the blacklist is local");
+
+            menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
+            var ignoredMenu = new List<string> { "(" + Blacklist.IgnoredWord + ")", Blacklist.StopIgnoring };
+            ignoredMenu.AddRange(expected.Skip(1));
+            Check(Texts(menu).TakeWhile(text => text != "-").SequenceEqual(ignoredMenu), "Menu of an ignored player differs: " + string.Join("|", Texts(menu)));
+            Check(!Item(menu, "(" + Blacklist.IgnoredWord + ")").Enabled, "The (Ignoré(e)) line of the menu is not a static line");
+            // Un défi d'un joueur ignoré depuis le menu est refusé sans boîte, comme après le bouton « Ignorer » de la boîte.
+            Feed(account, "GA;900;42;7");
+            Expect(peer, "GA90242", "A duel from a player ignored from the menu is not refused automatically");
+            Application.DoEvents();
+            Check(BotDialogs.OpenDialogs.Count == 0 && actions.PendingChallenge == null, "A duel from a player ignored from the menu opened a dialog");
+            Feed(account, "GA;902;42;7");
+
+            Item(menu, Blacklist.StopIgnoring).PerformClick(); Application.DoEvents();
+            Check(blacklist.Count == 0 && !actions.IsIgnored("Joueur fictif") && changes == 2, "Ne plus ignorer ce joueur did not empty the blacklist");
+            Check(chat.Messages.Count == lines + 2 && chat.Messages.Last().Text == Blacklist.NoMoreIgnored("Joueur fictif"), "Ne plus ignorer did not write TEMPORARY_NOMORE_BLACKLISTED in the chat");
+            menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
+            Check(Texts(menu).TakeWhile(text => text != "-").SequenceEqual(expected), "Menu after Ne plus ignorer differs: " + string.Join("|", Texts(menu)));
+            NoPacket(peer, "Ne plus ignorer sent a packet");
+        }
+        finally { blacklist.Changed -= counted; }
+
+        // « Mettre à la porte » : seulement chez soi (H.m donne la maison dont la carte est l'intérieur, hL+ en fait la sienne).
+        const int house = 77;
+        string lang = Path.Combine(folder, "lang-maison"); Directory.CreateDirectory(lang);
+        File.WriteAllText(Path.Combine(lang, "houses.xml"), "<?xml version='1.0' encoding='utf-8'?>\n<BotLang famille=\"houses\" langue=\"fr\" version=\"1\" source=\"houses_fr_1.swf\">\n"
+            + "<entree table=\"H.m\" id=\"" + MapId + "\" valeur=\"" + house + "\" />\n</BotLang>\n", new UTF8Encoding(false));
+        Check(LangData.Load(lang) == 1, "Synthetic houses.xml not loaded");
+        try
+        {
+            ContextMenuStrip menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
+            Check(!Texts(menu).Contains(MapActionTexts.KickOff), "Mettre à la porte is offered in a house that is not one's own");
+            Feed(account, "hL+|" + house + ";0;0;0");
+            Check(account.Game.Interactions.House.IsAtHome, "hL+ did not make the synthetic house one's own");
+            menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
+            string[] atHome = Texts(menu).TakeWhile(text => text != "-").ToArray();
+            int kick = Array.IndexOf(atHome, MapActionTexts.KickOff);
+            Check(kick > 0 && kick == Array.IndexOf(atHome, MapActionTexts.Exchange) - 1 && atHome.Length == expected.Length + 1,
+                "Mettre à la porte is not offered just before Échanger at home: " + string.Join("|", atHome));
+            NoPacket(peer, "Opening the menu at home sent a packet");
+            Item(menu, MapActionTexts.KickOff).PerformClick(); Expect(peer, "hQ42", "Mettre à la porte does not send hQ<id>");
+            Feed(account, "hL-|" + house);
+            menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
+            Check(!account.Game.Interactions.House.IsAtHome && !Texts(menu).Contains(MapActionTexts.KickOff), "Mettre à la porte stayed after hL-");
+        }
+        finally { LangData.Clear(); }
+        NoPacket(peer, "House ownership packets were answered");
+    }
+
     /// <summary>Menu d'un autre joueur : entrées du client, droits de la carte et restrictions, envois.</summary>
-    private static void PlayerMenu(Accounts account, Socket peer, MapActions actions, MapControl view, PlayerActor player, PlayerActor guarded)
+    private static void PlayerMenu(string folder, Accounts account, Socket peer, MapActions actions, MapControl view, PlayerActor player, PlayerActor guarded)
     {
         Map map = account.Game.Map;
         ContextMenuStrip menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
-        string[] expected = { MapActionTexts.Whois, MapActionTexts.PrivateMessage, MapActionTexts.InviteToParty, MapActionTexts.Exchange, MapActionTexts.Challenge, MapActionTexts.Assault };
+        string[] expected = { Blacklist.IgnoreForSession, MapActionTexts.Whois, MapActionTexts.PrivateMessage, MapActionTexts.InviteToParty, MapActionTexts.Exchange, MapActionTexts.Challenge, MapActionTexts.Assault };
         // Seul le premier groupe est celui des actions de la carte : les fournisseurs suivants (amis, lot F2) ajoutent le leur après un séparateur.
         Check(Texts(menu).TakeWhile(text => text != "-").SequenceEqual(expected), "Player menu differs: " + string.Join("|", Texts(menu)));
         Check(Item(menu, MapActionTexts.Challenge).Enabled && Item(menu, MapActionTexts.Assault).Enabled, "Challenge or assault disabled on an open map");
@@ -359,12 +433,14 @@ internal static class BotMapActionsSmoke
         map.Capabilities = null;
 
         menu = view.Router.ShowActorMenu(new Entites[] { guarded }, 6, Keys.None, false);
-        Check(Texts(menu).TakeWhile(text => text != "-").SequenceEqual(new[] { MapActionTexts.Whois, MapActionTexts.PrivateMessage, MapActionTexts.InviteToParty, MapActionTexts.Assault }),
+        Check(Texts(menu).TakeWhile(text => text != "-").SequenceEqual(new[] { Blacklist.IgnoreForSession, MapActionTexts.Whois, MapActionTexts.PrivateMessage, MapActionTexts.InviteToParty, MapActionTexts.Assault }),
             "Restricted player menu differs: " + string.Join("|", Texts(menu)));
         Feed(account, "AR1");
         menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
         Check(!Texts(menu).Contains(MapActionTexts.Assault), "ASSAULT is offered although AR forbids assaults");
         Feed(account, "AR0");
+
+        IgnoreAndKick(folder, account, peer, actions, view, player, expected);
 
         menu = view.Router.ShowActorMenu(new Entites[] { player }, 5, Keys.None, false);
         Item(menu, MapActionTexts.Whois).PerformClick(); Expect(peer, "BWJoueur fictif", "WHOIS does not send BW<name>");
@@ -414,7 +490,7 @@ internal static class BotMapActionsSmoke
         {
             ContextMenuStrip before = view.Router.LastMenu;
             Complete(view.Router.RouteAsync(5, MouseButtons.Left));
-            Check(moves.Count == 0 && view.Router.LastMenu != null && view.Router.LastMenu != before && Texts(view.Router.LastMenu)[0] == MapActionTexts.Whois,
+            Check(moves.Count == 0 && view.Router.LastMenu != null && view.Router.LastMenu != before && Texts(view.Router.LastMenu)[0] == Blacklist.IgnoreForSession && Texts(view.Router.LastMenu)[1] == MapActionTexts.Whois,
                 "A left click on a player does not open its menu");
             NoPacket(peer, "A left click on a player sent a packet");
             // Ctrl + clic avec deux joueurs sur la cellule : un sous-menu par joueur (showCellPlayersPopupMenu).
@@ -507,8 +583,10 @@ internal static class BotMapActionsSmoke
         InteractionResult refused = Complete(actions.ChallengeAsync(43));
         Check(!refused.Sent && refused.Message.Contains("Joueur protégé"), "Challenging a protected player is not refused locally");
         NoPacket(peer, "A protected player was challenged");
+        // La liste noire est celle du compte, comme ChatManager._aBlacklist du client : Clear (changement de carte, reconnexion) la garde.
         account.Game.Interactions.Clear();
-        Check(!actions.IsIgnored("Joueur fictif"), "Clear kept the ignore list");
+        Check(actions.IsIgnored("Joueur fictif"), "Clear emptied the blacklist although the client keeps it for the session");
+        Check(account.Game.Interactions.Blacklist.Remove("Joueur fictif") && !actions.IsIgnored("Joueur fictif"), "The ignored challenger could not be removed from the blacklist");
         Complete(actions.ChallengeAsync(42)); Expect(peer, "GA90042", "Challenge after Clear not sent");
         Feed(account, "GA;900;7;42");
         Form cancel = Dialog("duel-propose");
