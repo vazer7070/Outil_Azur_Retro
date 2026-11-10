@@ -13,6 +13,7 @@ using Tool_BotProtocol.Game.Chat;
 using Tool_BotProtocol.Game.Combats;
 using Tool_BotProtocol.Game.Maps.Entities;
 using Tool_BotProtocol.Game.Session;
+using Tool_BotProtocol.Game.Social;
 
 namespace Outil_Azur_complet.Bot.Controls.Chat
 {
@@ -33,7 +34,6 @@ namespace Outil_Azur_complet.Bot.Controls.Chat
         private readonly Accounts account;
         private readonly SynchronizationContext ui;
         private readonly int uiThread;
-        private readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly ToolStripDropDown smileyDrop;
         private readonly ToolStripControlHost smileyHost;
         private readonly ClientButton send;
@@ -163,11 +163,10 @@ namespace Outil_Azur_complet.Bot.Controls.Chat
 
         public bool SmileysOpen => smileyDrop.Visible;
 
-        /// <summary>Noms ignorés pour la session (<c>BLACKLIST_TEMPORARLY</c>).</summary>
-        public IReadOnlyCollection<string> IgnoredNames => ignored.ToArray();
+        /// <summary>Noms ignorés pour la session (<c>BLACKLIST_TEMPORARLY</c>) : la liste noire unique du compte (lot X37).</summary>
+        public IReadOnlyCollection<string> IgnoredNames => Blacklist.Of(account)?.Names ?? new string[0];
 
-        public bool IsIgnored(string name) =>
-            !string.IsNullOrEmpty(name) && (ignored.Contains(name) || (actions?.IsIgnored(name) ?? false));
+        public bool IsIgnored(string name) => Blacklist.Of(account)?.Contains(name) ?? false;
 
         /// <summary>Ouvre ou ferme le volet des smileys au-dessus de son bouton.</summary>
         public void ShowSmileys(bool open)
@@ -291,7 +290,6 @@ namespace Outil_Azur_complet.Bot.Controls.Chat
         private void AddMessage(ChatMessage message)
         {
             if (message == null) return;
-            if ((message.Kind == ChatMessageKind.Channel || message.Kind == ChatMessageKind.WhisperReceived) && IsIgnored(message.Author)) return;
             View.Append(ChatLineBuilder.FromMessage(message, account.Game?.Fight?.IsSpectator ?? false, Censor));
         }
 
@@ -379,14 +377,11 @@ namespace Outil_Azur_complet.Bot.Controls.Chat
         private void SetIgnoredName(string name, bool value)
         {
             if (!ChatLinks.IsValidName(name)) return;
-            OnUi(() =>
-            {
-                bool changed = value ? ignored.Add(name) : ignored.Remove(name);
-                if (!changed) return;
-                string text = value ? ChatUiText.Get("TEMPORARY_BLACKLISTED", "%1 est ignoré(e) jusqu'à la fin de la session.", name)
-                    : ChatUiText.Get("TEMPORARY_NOMORE_BLACKLISTED", "%1 n'est plus ignoré(e).", name);
-                chat?.AddLocal(ChatMessageKind.Info, text);
-            });
+            // reportSentance / removeToBlacklist du client : la liste noire du compte écrit elle-même la ligne du chat.
+            Blacklist list = Blacklist.Of(account);
+            if (list == null) return;
+            if (value) { if (!list.Contains(name)) list.Ignore(name); }
+            else list.Remove(name);
         }
 
         private IEnumerable<int> EmoteIds()

@@ -23,6 +23,7 @@ namespace Tool_BotProtocol.Game.Social
         private readonly Accounts.Accounts account;
         private readonly object sync = new object();
         private FriendEntry[] friends = new FriendEntry[0], enemies = new FriendEntry[0];
+        private Dictionary<BlacklistEntry, FriendEntry> ignoredRows = new Dictionary<BlacklistEntry, FriendEntry>();
         private bool friendsReceived, enemiesReceived;
         private SpouseInfo spouse;
         private bool? warnOnLogin;
@@ -35,9 +36,37 @@ namespace Tool_BotProtocol.Game.Social
         public IReadOnlyList<FriendEntry> Friends { get { lock (sync) return friends; } }
         /// <summary>Dernière liste d'ennemis reçue (<c>iL</c>), complétée par les ajouts <c>iAK</c>.</summary>
         public IReadOnlyList<FriendEntry> Enemies { get { lock (sync) return enemies; } }
-        public IReadOnlyList<FriendEntry> List(FriendListKind kind) => kind == FriendListKind.Enemies ? Enemies : Friends;
-        /// <summary>Vrai dès qu'une liste <c>FL</c> (ou <c>iL</c>) a été reçue pendant la session.</summary>
-        public bool HasReceived(FriendListKind kind) { lock (sync) return kind == FriendListKind.Enemies ? enemiesReceived : friendsReceived; }
+        /// <summary>
+        /// Joueurs ignorés pour la session (<see cref="Blacklist"/>, onglet « Ignorés » du client), une ligne par joueur dans
+        /// l'ordre d'ajout. Les lignes gardent leur instance tant que le joueur reste ignoré.
+        /// </summary>
+        public IReadOnlyList<FriendEntry> Ignored
+        {
+            get
+            {
+                IReadOnlyList<BlacklistEntry> entries = Blacklist.Of(account)?.Entries ?? new BlacklistEntry[0];
+                lock (sync)
+                {
+                    var rows = new FriendEntry[entries.Count];
+                    var kept = new Dictionary<BlacklistEntry, FriendEntry>();
+                    for (int index = 0; index < entries.Count; index++)
+                    {
+                        if (!ignoredRows.TryGetValue(entries[index], out FriendEntry row)) row = FriendEntry.ForIgnored(entries[index]);
+                        rows[index] = kept[entries[index]] = row;
+                    }
+                    ignoredRows = kept;
+                    return rows;
+                }
+            }
+        }
+        public IReadOnlyList<FriendEntry> List(FriendListKind kind) =>
+            kind == FriendListKind.Enemies ? Enemies : kind == FriendListKind.Ignored ? Ignored : Friends;
+        /// <summary>Vrai dès qu'une liste <c>FL</c> (ou <c>iL</c>) a été reçue pendant la session ; toujours vrai pour les ignorés (liste locale).</summary>
+        public bool HasReceived(FriendListKind kind)
+        {
+            if (kind == FriendListKind.Ignored) return true;
+            lock (sync) return kind == FriendListKind.Enemies ? enemiesReceived : friendsReceived;
+        }
         /// <summary>Conjoint annoncé par <c>FS</c>, ou <c>null</c>.</summary>
         public SpouseInfo Spouse { get { lock (sync) return spouse; } }
         /// <summary>Avertissement à la connexion d'un ami (<c>FO+</c> / <c>FO-</c> reçu à l'entrée en jeu ou envoyé), <c>null</c> si inconnu.</summary>
@@ -59,8 +88,12 @@ namespace Tool_BotProtocol.Game.Social
         // ----- Envois (formats de dofus.aks.Friends et dofus.aks.Enemies) -----
 
         /// <summary><c>FL</c> ou <c>iL</c> ; le serveur répond par la liste (et <c>FS</c> si le personnage est marié).</summary>
-        public Task<InteractionResult> RefreshAsync(FriendListKind kind) =>
-            SendAsync(kind == FriendListKind.Enemies ? "iL" : "FL", "Liste des " + FriendsTexts.Title(kind).ToLowerInvariant() + " demandée.");
+        public Task<InteractionResult> RefreshAsync(FriendListKind kind)
+        {
+            // Onglet « Ignorés » : updateIgnoreList du client relit la liste noire locale, sans paquet.
+            if (kind == FriendListKind.Ignored) { RaiseChanged(); return Task.FromResult(new InteractionResult(false, string.Empty)); }
+            return SendAsync(kind == FriendListKind.Enemies ? "iL" : "FL", "Liste des " + FriendsTexts.Title(kind).ToLowerInvariant() + " demandée.");
+        }
 
         /// <summary><c>FL</c> puis <c>iL</c> (un paquet par envoi).</summary>
         public async Task<InteractionResult> RefreshAllAsync()
@@ -84,6 +117,7 @@ namespace Tool_BotProtocol.Game.Social
         public async Task<InteractionResult> AddAsync(FriendListKind kind, string name, bool fromWindow)
         {
             name = (name ?? string.Empty).Trim();
+            if (kind == FriendListKind.Ignored) return AddIgnored(name);
             if (name.Length == 0 || name == "*") return Refuse("Indiquez le nom du personnage à ajouter.");
             if (!IsSendable(name)) return Refuse("Nom de personnage invalide : « " + name + " ».");
             string prefix = kind == FriendListKind.Enemies ? "iA" : "FA";
@@ -104,12 +138,43 @@ namespace Tool_BotProtocol.Game.Social
             return RemoveAsync(kind, entry.RemoveTarget, entry.Name);
         }
 
+        /// <summary>
+        /// Bouton « Ajouter » de l'onglet « Ignorés » : <c>ChatManager.addToBlacklist(nom)</c>, sans paquet ni ligne dans le chat.
+        /// Comme le client, tout texte non vide est accepté, sauf le nom de son propre personnage ; un joueur déjà ignoré ne
+        /// change rien.
+        /// </summary>
+        private InteractionResult AddIgnored(string name)
+        {
+            Blacklist blacklist = Blacklist.Of(account);
+            if (blacklist == null) return Refuse("La session n'est plus disponible.");
+            if (name.Length == 0) return Refuse("Indiquez le nom du personnage à ignorer.");
+            if (blacklist.Contains(name)) return Refuse(name + " est déjà ignoré(e) pour la session.");
+            if (!blacklist.Add(name)) return Refuse("Impossible d'ignorer son propre personnage.");
+            string text = name + " est ignoré(e) pour la session (liste locale, rien n'est envoyé au serveur).";
+            SetMessage(text);
+            RaiseChanged();
+            return new InteractionResult(true, text);
+        }
+
+        /// <summary>Bouton × de l'onglet « Ignorés » et « Ne plus ignorer » : <c>ChatManager.removeToBlacklist</c>, sans paquet.</summary>
+        private InteractionResult RemoveIgnored(string name)
+        {
+            Blacklist blacklist = Blacklist.Of(account);
+            if (blacklist == null) return Refuse("La session n'est plus disponible.");
+            if (!blacklist.Remove(name)) return Refuse(name + " n'est pas dans la liste des ignorés.");
+            string text = Blacklist.NoMoreIgnored(name.TrimStart('*'));
+            SetMessage(text);
+            RaiseChanged();
+            return new InteractionResult(true, text);
+        }
+
         /// <summary>Retrait par nom (<c>/f D &lt;nom&gt;</c>) ou par <c>*&lt;compte&gt;</c>.</summary>
         public Task<InteractionResult> RemoveAsync(FriendListKind kind, string target) => RemoveAsync(kind, target, target);
 
         private Task<InteractionResult> RemoveAsync(FriendListKind kind, string target, string shown)
         {
             target = (target ?? string.Empty).Trim();
+            if (kind == FriendListKind.Ignored) return Task.FromResult(RemoveIgnored(target));
             if (target.Length == 0 || target == "*") return Refused("Indiquez le nom du personnage à retirer.");
             if (!IsSendable(target)) return Refused("Nom de personnage invalide : « " + target + " ».");
             return SendAsync((kind == FriendListKind.Enemies ? "iD" : "FD") + target,

@@ -85,7 +85,6 @@ namespace Tool_BotProtocol.Game.Groupes
         private const string Reference = "GROUPE";
         private readonly Accounts.Accounts account;
         private readonly object sync = new object();
-        private readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string pendingInviter, outgoingInvitee, lastMessage = string.Empty;
         private PartyLocation[] locations = new PartyLocation[0];
         private Point? compass;
@@ -105,8 +104,9 @@ namespace Tool_BotProtocol.Game.Groupes
         /// <summary>Joueur invité par le personnage, en attente de sa réponse (<c>PIK&lt;soi&gt;|&lt;invité&gt;</c>), ou <c>null</c>.</summary>
         public string OutgoingInvitee { get { lock (sync) return outgoingInvitee; } }
         /// <summary>Invitants ignorés jusqu'à la fin de la session (« Ignorer » du client) : leurs invitations sont refusées sans question.</summary>
-        public IReadOnlyCollection<string> IgnoredInviters { get { lock (sync) return ignored.ToArray(); } }
-        public bool IsIgnored(string name) { if (string.IsNullOrEmpty(name)) return false; lock (sync) return ignored.Contains(name); }
+        public IReadOnlyCollection<string> IgnoredInviters => Social.Blacklist.Of(account)?.Names ?? new string[0];
+        /// <summary>Liste noire unique du compte (<see cref="Social.Blacklist"/>, lot X37).</summary>
+        public bool IsIgnored(string name) => Social.Blacklist.Of(account)?.Contains(name) ?? false;
         /// <summary>Dernières positions reçues par <c>IH</c> (réponse à <c>PW</c>, phénix…).</summary>
         public IReadOnlyList<PartyLocation> Locations { get { lock (sync) return locations; } }
         /// <summary>
@@ -172,8 +172,8 @@ namespace Tool_BotProtocol.Game.Groupes
         {
             string inviter = PendingInviter;
             if (inviter == null) return Refuse("Aucune invitation de groupe en attente.");
-            lock (sync) ignored.Add(inviter);
-            string text = PartyTexts.Get("TEMPORARY_BLACKLISTED", "{0} est ignoré(e) jusqu'à la fin de la session.", inviter);
+            string text = Social.Blacklist.Of(account)?.Ignore(inviter)
+                ?? PartyTexts.Get("TEMPORARY_BLACKLISTED", "{0} est ignoré(e) jusqu'à la fin de la session.", inviter);
             InteractionResult result = await SendAsync("PR", text).ConfigureAwait(false);
             if (result.Sent) ClearPending(inviter); else RaiseChanged();
             return result;
@@ -182,8 +182,7 @@ namespace Tool_BotProtocol.Game.Groupes
         /// <summary>Ne plus ignorer un invitant.</summary>
         public bool Unignore(string name)
         {
-            bool removed;
-            lock (sync) removed = !string.IsNullOrEmpty(name) && ignored.Remove(name);
+            bool removed = Social.Blacklist.Of(account)?.Remove(name) ?? false;
             if (removed) RaiseChanged();
             return removed;
         }
@@ -479,7 +478,6 @@ namespace Tool_BotProtocol.Game.Groupes
             lock (sync)
             {
                 pendingInviter = null; outgoingInvitee = null; followAllTarget = null;
-                ignored.Clear();
                 locations = new PartyLocation[0];
                 hadCompass = compass != null;
                 compass = null;

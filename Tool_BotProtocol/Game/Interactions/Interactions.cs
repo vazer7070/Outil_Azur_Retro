@@ -107,6 +107,12 @@ namespace Tool_BotProtocol.Game.Interactions
         public Groupes.PartyActions Party { get; private set; }
         /// <summary>Amis, ennemis et conjoint : <c>F…</c> et <c>i…</c> (lot F2).</summary>
         public Social.FriendsActions Friends { get; private set; }
+        /// <summary>
+        /// Liste noire unique du compte (joueurs ignorés), partagée par le chat, les duels, le groupe, la guilde et les échanges
+        /// (lot X37). <see cref="Clear"/> ne la vide pas : comme <c>ChatManager._aBlacklist</c> du client, elle survit à une
+        /// déconnexion et dure tant que le compte reste ouvert dans le bot.
+        /// </summary>
+        public Social.Blacklist Blacklist { get; private set; }
         /// <summary>Maisons : <c>hP</c>, <c>hL</c>, <c>hCK</c>, <c>hSK</c>, <c>hG</c>, <c>hV</c> ; envois <c>hB</c>, <c>hS</c>, <c>hG±</c>, <c>hQ</c>, <c>GA507</c> (lot F8).</summary>
         public Habitat.HouseActions House { get; private set; }
         /// <summary>Magasin d'un marchand hors ligne (type 4), organisation du sien (type 6) et mode marchand <c>Eq</c>/<c>EQ</c> (lot F8).</summary>
@@ -126,6 +132,7 @@ namespace Tool_BotProtocol.Game.Interactions
 
         internal InteractionsClass(Accounts.Accounts account)
         {
+            Blacklist = new Social.Blacklist(account);
             MapActions = new Actions.MapActions(account);
             Npc = new NpcDialog(account);
             Zaap = new ZaapDialog(account);

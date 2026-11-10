@@ -40,7 +40,6 @@ namespace Tool_BotProtocol.Game.Guildes
         public const int PaddockTeleportPotionId = 9035;
         private readonly Accounts.Accounts account;
         private readonly object sync = new object();
-        private readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string pendingInviterId, pendingInviterName, pendingGuildName, outgoingInvitee, lastMessage = string.Empty;
         private volatile bool windowOpen, creationWindowOpen;
 
@@ -56,8 +55,9 @@ namespace Tool_BotProtocol.Game.Guildes
         /// <summary>Joueur invité par le personnage, en attente de sa réponse (<c>gJR&lt;nom&gt;</c> confirmé), ou <c>null</c>.</summary>
         public string OutgoingInvitee { get { lock (sync) return outgoingInvitee; } }
         /// <summary>Invitants ignorés jusqu'à la fin de la session (« Ignorer » du client) : leurs invitations sont refusées sans question.</summary>
-        public IReadOnlyCollection<string> IgnoredInviters { get { lock (sync) return ignored.ToArray(); } }
-        public bool IsIgnored(string name) { if (string.IsNullOrEmpty(name)) return false; lock (sync) return ignored.Contains(name); }
+        public IReadOnlyCollection<string> IgnoredInviters => Social.Blacklist.Of(account)?.Names ?? new string[0];
+        /// <summary>Liste noire unique du compte (<see cref="Social.Blacklist"/>, lot X37).</summary>
+        public bool IsIgnored(string name) => Social.Blacklist.Of(account)?.Contains(name) ?? false;
         /// <summary>Dernier message (confirmation, erreur du serveur traduite, refus local).</summary>
         public string LastMessage { get { lock (sync) return lastMessage; } }
         /// <summary>Fenêtre de guilde ouverte dans l'interface.</summary>
@@ -117,11 +117,10 @@ namespace Tool_BotProtocol.Game.Guildes
             string id = PendingInviterId, inviter = PendingInviterName;
             if (id == null) return Refuse("Aucune invitation de guilde en attente.");
             // Ignoré avant l'envoi : une nouvelle invitation gJr reçue pendant l'envoi de gJE doit déjà être refusée seule.
-            bool added;
-            lock (sync) added = !string.IsNullOrEmpty(inviter) && ignored.Add(inviter);
+            // Comme le client (addToBlacklist puis refus), le joueur reste ignoré même si l'envoi échoue.
+            Social.Blacklist.Of(account)?.Ignore(inviter);
             InteractionResult result = await SendAsync("gJE" + id, GuildTexts.Get("TEMPORARY_BLACKLISTED", "{0} est maintenant ignoré jusqu'à la fin de la session.", inviter)).ConfigureAwait(false);
             if (result.Sent) ClearPending(id);
-            else if (added) lock (sync) ignored.Remove(inviter);
             return result;
         }
 
@@ -764,7 +763,6 @@ namespace Tool_BotProtocol.Game.Guildes
             lock (sync)
             {
                 pendingInviterId = pendingInviterName = pendingGuildName = outgoingInvitee = null;
-                ignored.Clear();
                 lastMessage = string.Empty;
             }
             creationWindowOpen = false;

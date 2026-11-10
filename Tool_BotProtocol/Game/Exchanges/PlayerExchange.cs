@@ -80,7 +80,6 @@ namespace Tool_BotProtocol.Game.Exchanges
         public static readonly TimeSpan ValidationDelay = TimeSpan.FromMilliseconds(3000);
 
         private readonly object sync = new object();
-        private readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private List<ExchangeItem> local = new List<ExchangeItem>(), distant = new List<ExchangeItem>();
         private long lastChange = Stopwatch.GetTimestamp();
         private ExchangeRequest pending;
@@ -115,7 +114,7 @@ namespace Tool_BotProtocol.Game.Exchanges
         }
         public bool CanValidate => IsOpen && ValidationWait == TimeSpan.Zero;
         /// <summary>Joueurs ignorés pour la session (« Ignorer » de la demande) : leurs demandes suivantes sont refusées d'office.</summary>
-        public IReadOnlyCollection<string> IgnoredPlayers { get { lock (sync) return ignored.ToArray(); } }
+        public IReadOnlyCollection<string> IgnoredPlayers => Social.Blacklist.Of(Account)?.Names ?? new string[0];
 
         /// <summary>Levé sur le fil de réception réseau quand un joueur propose un échange au personnage.</summary>
         public event EventHandler<ExchangeRequestEventArgs> RequestReceived;
@@ -280,9 +279,8 @@ namespace Tool_BotProtocol.Game.Exchanges
                 await DropRequestAsync(false).ConfigureAwait(false);
                 return;
             }
-            bool isIgnored;
-            lock (sync) isIgnored = ignored.Contains(incoming.PartnerName);
-            if (isIgnored)
+            // Liste noire unique du compte (lot X37) : Exchange.onAskOk du client quitte l'échange d'un joueur ignoré.
+            if (Social.Blacklist.Of(Account)?.Contains(incoming.PartnerName) == true)
             {
                 Log("Demande d'échange de " + incoming.PartnerName + " refusée : joueur ignoré pour la session.");
                 await DropRequestAsync(false).ConfigureAwait(false);
@@ -450,7 +448,7 @@ namespace Tool_BotProtocol.Game.Exchanges
             ExchangeRequest request = PendingRequest;
             if (request == null) return Refuse("Aucune demande d'échange en attente.");
             if (ignore && !request.Outgoing)
-                lock (sync) ignored.Add(request.PartnerName);
+                Social.Blacklist.Of(Account)?.Ignore(request.PartnerName);
             InteractionResult result = await SendAsync("EV", request.Outgoing ? "Demande d'échange annulée."
                 : ignore ? Lang("TEMPORARY_BLACKLISTED", request.PartnerName + " est ignoré jusqu'à la fin de la session.", request.PartnerName)
                 : "Demande d'échange de " + request.PartnerName + " refusée.")

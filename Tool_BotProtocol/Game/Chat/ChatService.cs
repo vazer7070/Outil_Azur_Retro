@@ -203,6 +203,9 @@ namespace Tool_BotProtocol.Game.Chat
             string self = account?.Game?.character?.Name;
             if (!string.IsNullOrEmpty(self) && string.Equals(self, target, StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(Refuse("Impossible de se chuchoter à soi-même.", true));
+            // Chat.send du client : aucun message privé vers un joueur de la liste noire (CANT_WISP_BLACKLISTED).
+            if (Social.Blacklist.Of(account)?.Contains(target) == true)
+                return Task.FromResult(Refuse(Social.Blacklist.CannotWhisper, true));
             string message = PrepareText(text);
             if (message.Length == 0) return Task.FromResult(Refuse("Message vide : rien n'est envoyé.", false));
             string secret = Secret(text);
@@ -399,6 +402,12 @@ namespace Tool_BotProtocol.Game.Chat
             if (parts.Length < 4)
             {
                 Debug("Message de chat illisible ignoré : " + packet);
+                return;
+            }
+            // Chat.onMessage du client : le message d'un joueur ignoré est abandonné avant tout (ni ligne, ni bulle, ni historique).
+            if (parts[2].Length > 0 && Social.Blacklist.Of(account)?.Contains(parts[2]) == true)
+            {
+                Debug("Message de " + parts[2] + " caché : joueur ignoré pour la session.");
                 return;
             }
             long id;

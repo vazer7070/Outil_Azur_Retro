@@ -32,7 +32,9 @@ using Tool_BotProtocol.Game.Social;
 // iL, iD → iDK → iL, FS (conjoint connecté, hors ligne, introuvable), FJS, FJC±, FO±, paquets mal formés ; puis le volet
 // Amis (bouton du bandeau, FL à l'ouverture, iL au changement d'onglet, lignes au pixel témoin avec des images synthétiques
 // lues dans un dossier temporaire, menu d'une ligne, ×, ajout FA%/iA% puis la liste, case FO±, fiche du conjoint, boîte de
-// liste pleine) et le menu d'un joueur de la carte (FA<nom>, iA<nom>).
+// liste pleine) et le menu d'un joueur de la carte (FA<nom>, iA<nom>). Lot X37 : onglet Ignorés (liste noire unique du compte,
+// aucun paquet : ajout, doublon et propre nom refusés, apparence, menu « (Ignoré(e)) » / « Ne plus ignorer », ×, messages cachés,
+// chuchotement refusé) et ligne « absent » / « invisible » du personnage (Im037, Im038, Im050, Im051).
 internal static class BotFriendsSmoke
 {
     private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
@@ -250,7 +252,12 @@ internal static class BotFriendsSmoke
                         + "<texte cle=\"FRIENDS\" valeur=\"Amis fictifs\" />\n<texte cle=\"ENEMIES\" valeur=\"Ennemis fictifs\" />\n"
                         + "<texte cle=\"ADD_TO_FRIENDS\" valeur=\"Ajouter aux amis (test)\" />\n<texte cle=\"ADD_TO_ENEMY\" valeur=\"Ajouter aux ennemis (test)\" />\n"
                         + "<texte cle=\"SPOUSE\" valeur=\"Conjoint{~fe} (test)\" />\n<texte cle=\"YOUR_FRIEND_LIST\" valeur=\"Liste d'amis (test)\" />\n"
-                        + "<texte cle=\"FRIENDS_LIST_FULL\" valeur=\"Liste pleine (test)\" />\n<texte cle=\"ADD_TO_FRIEND_LIST\" valeur=\"%1 ajouté (test).\" />\n</BotLang>\n",
+                        + "<texte cle=\"FRIENDS_LIST_FULL\" valeur=\"Liste pleine (test)\" />\n<texte cle=\"ADD_TO_FRIEND_LIST\" valeur=\"%1 ajouté (test).\" />\n"
+                        + "<texte cle=\"IGNORED\" valeur=\"Ignorés fictifs\" />\n<texte cle=\"FRIENDS_INFO_IGNORE\" valeur=\"Ignorés de la session (test)\" />\n"
+                        + "<texte cle=\"ADD_A_IGNORED\" valeur=\"Ajouter un ignoré (test)\" />\n<texte cle=\"IGNORED_WORD\" valeur=\"Ignoré test\" />\n"
+                        + "<texte cle=\"BLACKLIST_REMOVE\" valeur=\"Ne plus ignorer (test)\" />\n<texte cle=\"TEMPORARY_BLACKLISTED\" valeur=\"%1 ignoré (test)\" />\n"
+                        + "<texte cle=\"TEMPORARY_NOMORE_BLACKLISTED\" valeur=\"%1 n'est plus ignoré (test)\" />\n"
+                        + "<texte cle=\"CANT_WISP_BLACKLISTED\" valeur=\"Pas de message à un ignoré (test)\" />\n</BotLang>\n",
                         new UTF8Encoding(false));
                     Check(LangData.Load(lang) == 1, "Synthetic texts were not loaded");
                     Check(FriendsTexts.Gendered("SPOUSE", "x", "f") == "Conjointe (test)" && FriendsTexts.Get("ADD_TO_FRIEND_LIST", "{0}", "Nom") == "Nom ajouté (test).",
@@ -323,7 +330,7 @@ internal static class BotFriendsSmoke
                         // Menu d'une ligne connectée : nom, Informations, Message privé, Inviter, Retirer (FD*compte).
                         Check(online.ClickRow("Ami fictif"), "Row was not found");
                         ContextMenuStrip menu = panel.LastMenu;
-                        Check(menu != null && string.Join("|", Texts(menu.Items)) == "Ami fictif|" + MapActionTexts.Whois + "|" + MapActionTexts.PrivateMessage + "|"
+                        Check(menu != null && string.Join("|", Texts(menu.Items)) == "Ami fictif|" + Blacklist.IgnoreForSession + "|" + MapActionTexts.Whois + "|" + MapActionTexts.PrivateMessage + "|"
                             + MapActionTexts.InviteToParty + "|-|Retirer de la liste", "Row menu differs: " + string.Join("|", Texts(menu?.Items ?? new ContextMenuStrip().Items)));
                         Item(menu, MapActionTexts.Whois).PerformClick(); Check(Read(peer) == "BWAmi fictif", "Row menu Whois does not send BW<name>");
                         menu.Close(); Application.DoEvents();
@@ -373,6 +380,81 @@ internal static class BotFriendsSmoke
                         Check(online.ClickRemove("Ennemi fictif") && Read(peer) == "iD*CompteEnnemi", "Enemy × does not send iD*<account>");
                         tabs.ClickTab(FriendListKind.Friends); Check(Read(peer) == "FL", "Friends tab does not send FL");
                         PumpUntil(() => card.Visible);
+
+                        // Onglet Ignorés (lot X37) : liste noire locale du compte, aucun paquet ; une seule liste (colonne « Nom »), pas de conjoint.
+                        Blacklist blacklist = account.Game.Interactions.Blacklist;
+                        Check(blacklist != null && blacklist.Count == 0 && friends.Ignored.Count == 0 && friends.HasReceived(FriendListKind.Ignored), "Blacklist is not empty at start");
+                        Check(tabs.TabBounds(FriendListKind.Friends).Right < tabs.TabBounds(FriendListKind.Enemies).Left
+                            && tabs.TabBounds(FriendListKind.Enemies).Right < tabs.TabBounds(FriendListKind.Ignored).Left
+                            && tabs.TabBounds(FriendListKind.Ignored).Right <= tabs.Width, "The three tabs overlap or leave the strip");
+                        tabs.ClickTab(FriendListKind.Ignored);
+                        PumpUntil(() => panel.CurrentTab == FriendListKind.Ignored && tabs.Selected == FriendListKind.Ignored);
+                        NoPacket(peer, "Ignored tab sent a packet");
+                        var offlineArea = (Control)Get(panel, "offlineArea");
+                        Check(!card.Visible && online.NamesOnly && online.Entries.Count == 0 && !offlineArea.Visible
+                            && !((Label)Get(panel, "onlineTitle")).Visible && !((Label)Get(panel, "offlineTitle")).Visible, "Ignored tab layout differs from the client");
+                        Check(((Label)Get(panel, "info")).Text == "Ignorés de la session (test)" && ((Label)Get(panel, "addTitle")).Text == "Ajouter un ignoré (test)", "Ignored tab texts differ");
+                        // Ajouter : addToBlacklist(nom) sans paquet ni ligne de chat ; son propre nom et un doublon (sans la casse) sont refusés.
+                        int chatBefore = account.Game.Chat.Messages.Count;
+                        addName.Text = " Importun fictif "; Click(Get(panel, "addButton"));
+                        PumpUntil(() => online.Entries.Count == 1 && addName.Text.Length == 0);
+                        NoPacket(peer, "Adding an ignored player sent a packet");
+                        Check(blacklist.Contains("importun FICTIF") && online.Entries[0].Name == "Importun fictif" && online.Entries[0].IsIgnored && online.Entries[0].Gfx == null
+                            && online.Entries[0].RemoveTarget == "Importun fictif" && account.Game.Chat.Messages.Count == chatBefore, "Added ignored row differs");
+                        addName.Text = "IMPORTUN fictif"; Click(Get(panel, "addButton")); Application.DoEvents();
+                        addName.Text = "Personnage de test"; Click(Get(panel, "addButton")); Application.DoEvents();
+                        Check(blacklist.Count == 1 && friends.LastMessage.Contains("propre personnage"), "A duplicate or the own character entered the blacklist");
+                        addName.Clear();
+                        // Ignoré depuis un sprite : l'apparence suit (petite illustration de classe de la ligne) et le chat reçoit TEMPORARY_BLACKLISTED.
+                        Check(blacklist.Ignore("Ami fictif", 90) == "Ami fictif ignoré (test)" && Chat(account, ChatMessageKind.Info, "Ami fictif ignoré (test)"), "Ignore does not write TEMPORARY_BLACKLISTED");
+                        PumpUntil(() => online.Entries.Count == 2 && online.Entries[1].Gfx == 90);
+                        FriendEntry keptRow = online.Entries[0];
+                        using (var image = new Bitmap(online.Width, online.Height))
+                        {
+                            online.DrawToBitmap(image, new Rectangle(Point.Empty, online.Size));
+                            Rectangle row = online.RowBounds(1);
+                            Check(Near(image.GetPixel(27, row.Y + 10), miniColor), "Class artwork of an ignored player is not drawn");
+                        }
+                        // Messages : ceux d'un ignoré sont abandonnés (ni ligne ni historique), un chuchotement vers lui n'est pas envoyé.
+                        int received = account.Game.Chat.Messages.Count;
+                        FeedFromNetwork(account, "cMK|77|Ami fictif|bonjour ignoré|"); FeedFromNetwork(account, "cMKF|77|Ami fictif|chuchotement ignoré|");
+                        Check(account.Game.Chat.Messages.Count == received, "A message from an ignored player was kept");
+                        blacklist.Add("Bavard");
+                        Check(!Result(account.Game.Chat.WhisperAsync("BAVARD", "coucou")).Sent && Chat(account, ChatMessageKind.Error, "Pas de message à un ignoré (test)"), "Whisper to an ignored player was sent");
+                        NoPacket(peer, "A whisper to an ignored player reached the server");
+                        Check(blacklist.Remove("bavard") && !blacklist.Remove("bavard"), "Remove is not case-insensitive or removed twice");
+                        PumpUntil(() => online.Entries.Count == 2);
+                        // Menu d'une ligne : « (Ignoré(e)) » sous le nom et « Ne plus ignorer ce joueur », sans « Retirer de la liste ».
+                        Check(online.ClickRow("Ami fictif"), "Ignored row was not found");
+                        menu = panel.LastMenu;
+                        Check(string.Join("|", Texts(menu.Items)) == "Ami fictif|(Ignoré test)|Ne plus ignorer (test)|" + MapActionTexts.Whois + "|" + MapActionTexts.PrivateMessage + "|"
+                            + MapActionTexts.InviteToParty, "Ignored row menu differs: " + string.Join("|", Texts(menu.Items)));
+                        Item(menu, "Ne plus ignorer (test)").PerformClick();
+                        PumpUntil(() => online.Entries.Count == 1 && !blacklist.Contains("Ami fictif"));
+                        Check(Chat(account, ChatMessageKind.Info, "Ami fictif n'est plus ignoré (test)") && ReferenceEquals(online.Entries[0], keptRow), "Unignore from the row menu differs");
+                        menu.Close(); Application.DoEvents();
+                        FeedFromNetwork(account, "cMK|77|Ami fictif|de retour|");
+                        PumpUntil(() => Chat(account, ChatMessageKind.Channel, "de retour"));
+                        // × : removeToBlacklist(nom), la ligne TEMPORARY_NOMORE_BLACKLISTED et une liste vide.
+                        Check(online.ClickRemove("Importun fictif"), "Ignored × was not found");
+                        PumpUntil(() => online.Entries.Count == 0 && blacklist.Count == 0);
+                        NoPacket(peer, "Removing an ignored player sent a packet");
+                        Check(Chat(account, ChatMessageKind.Info, "Importun fictif n'est plus ignoré (test)"), "× does not write TEMPORARY_NOMORE_BLACKLISTED");
+                        // Une seule liste pour le groupe, la guilde, les duels et les échanges.
+                        blacklist.Add("Tenace fictif");
+                        Check(blacklist.Contains("Tenace fictif") && account.Game.Interactions.Party.IsIgnored("tenace fictif") && account.Game.Interactions.Guild.IsIgnored("Tenace fictif")
+                            && account.Game.Interactions.MapActions.IsIgnored("Tenace fictif") && account.Game.Interactions.Exchange.IgnoredPlayers.Contains("Tenace fictif"),
+                            "The single blacklist is not shared by party, guild, duels and exchanges");
+                        Check(blacklist.Remove("*Tenace fictif") && blacklist.Count == 0, "Remove does not accept the * prefix of the client");
+                        // État absent / invisible du personnage (Im037 / Im038 / Im050 / Im051) : une ligne propre au bot sous le texte de l'onglet.
+                        Check(panel.PresenceText.Length == 0, "Presence line shown while present");
+                        FeedFromNetwork(account, "Im037"); PumpUntil(() => panel.PresenceText.StartsWith("Absent", StringComparison.Ordinal));
+                        FeedFromNetwork(account, "Im050"); PumpUntil(() => panel.PresenceText.StartsWith("Absent et invisible", StringComparison.Ordinal));
+                        FeedFromNetwork(account, "Im038"); PumpUntil(() => panel.PresenceText.StartsWith("Invisible", StringComparison.Ordinal));
+                        FeedFromNetwork(account, "Im051"); PumpUntil(() => panel.PresenceText.Length == 0);
+                        NoPacket(peer, "Presence line sent a packet");
+                        tabs.ClickTab(FriendListKind.Friends); Check(Read(peer) == "FL", "Leaving the ignored tab does not send FL");
+                        PumpUntil(() => card.Visible && offlineArea.Visible && !online.NamesOnly);
 
                         // Volet fermé : une liste reçue est de nouveau écrite dans le chat ; réouverture → FL.
                         drawer.CloseAll(); Application.DoEvents();

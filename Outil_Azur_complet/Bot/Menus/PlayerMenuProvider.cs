@@ -9,6 +9,7 @@ using Tool_BotProtocol.Game.Interactions;
 using Tool_BotProtocol.Game.Jobs;
 using Tool_BotProtocol.Game.Maps.Entities;
 using Tool_BotProtocol.Game.Maps.Interfaces;
+using Tool_BotProtocol.Game.Social;
 
 namespace Outil_Azur_complet.Bot.Menus
 {
@@ -23,6 +24,10 @@ namespace Outil_Azur_complet.Bot.Menus
     /// personnage en a annoncé, une entrée « Inviter à &lt;compétence&gt; » par compétence (<c>ER12|&lt;id&gt;|&lt;compétence&gt;</c>).
     /// Comme <c>onSpriteRelease</c>, un clic gauche sur un autre joueur hors combat ouvre ce menu (Ctrl : un sous-menu par
     /// joueur de la cellule) ; en combat, le clic va à la cellule.
+    /// Liste noire et maison (lot X37) : sous le nom, la ligne « (Ignoré(e)) » d'un joueur ignoré ; en tête des entrées,
+    /// « Ignorer pour la session » (<c>BLACKLIST_TEMPORARLY</c> : liste noire locale, avec l'apparence du sprite) ou, pour un
+    /// joueur ignoré, « Ne plus ignorer ce joueur » (<c>BLACKLIST_REMOVE</c>) ; avant « Échanger », « Mettre à la porte »
+    /// (<c>KICKOFF</c>, <c>hQ&lt;id&gt;</c>) quand la carte est l'intérieur d'une maison du compte (<c>Player.isAtHome</c>).
     /// </summary>
     [ActorMenuOrder(200)]
     public sealed class PlayerMenuProvider : IActorMenuProvider, IActorClickHandler
@@ -36,6 +41,19 @@ namespace Outil_Azur_complet.Bot.Menus
             if (player == null || actions == null || string.IsNullOrEmpty(player.Name)) yield break;
             long id = player.Id;
             string name = player.Name;
+            Blacklist blacklist = g.Interactions.Blacklist;
+            bool ignored = blacklist != null && blacklist.Contains(name);
+            if (ignored) yield return MenuEntry.Statique("(" + Blacklist.IgnoredWord + ")");
+            if (blacklist != null && !ignored)
+            {
+                int? gfx = MapActions.SpriteGfx(player);
+                yield return new MenuEntry(Blacklist.IgnoreForSession, context => Task.FromResult(context?.Game?.Interactions?.Blacklist?.Ignore(name, gfx)))
+                { Infobulle = "Refuser ses défis, invitations et échanges et cacher ses messages tant que le compte reste ouvert (liste locale, aucun paquet)" };
+            }
+            else if (blacklist != null)
+                yield return new MenuEntry(Blacklist.StopIgnoring, context => Task.FromResult(
+                    context?.Game?.Interactions?.Blacklist?.Remove(name) == true ? Blacklist.NoMoreIgnored(name) : null))
+                { Infobulle = "Retirer ce joueur de la liste des ignorés" };
             yield return new MenuEntry(MapActionTexts.Whois, context => Run(context, map => map.WhoisAsync(name)))
             { Icône = ClientAssets.Icon("icone-carte", 16), Infobulle = "Demander au serveur où se trouve ce joueur (BW)" };
             yield return new MenuEntry(MapActionTexts.PrivateMessage, context => Task.FromResult(
@@ -43,6 +61,14 @@ namespace Outil_Azur_complet.Bot.Menus
             { Infobulle = "Préparer « /w " + name + " » dans la console de discussion" };
             yield return new MenuEntry(MapActionTexts.InviteToParty, context => Run(context, map => map.InviteToPartyAsync(name)))
             { Icône = ClientAssets.Icon("icone-amis", 16), Infobulle = "Inviter ce joueur dans votre groupe (PI)" };
+            if (g.Interactions.House?.IsAtHome == true && g.Fight?.IsInFight != true)
+                yield return new MenuEntry(MapActionTexts.KickOff, async context =>
+                {
+                    var house = context?.Game?.Interactions?.House;
+                    if (house == null) return "La session n’est plus disponible.";
+                    return (await house.KickAsync(id))?.Message;
+                })
+                { Infobulle = "Renvoyer ce visiteur devant la porte de votre maison (hQ)" };
             if (actions.CanExchangeWith(player))
                 yield return new MenuEntry(MapActionTexts.Exchange, context => Run(context, map => map.RequestExchangeAsync(id)))
                 { Icône = ClientAssets.Icon("kamas", 16), Infobulle = "Proposer un échange (ER1)" };

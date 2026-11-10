@@ -290,6 +290,7 @@
     <Compile Include="Game\Session\NameChange.cs" />
     <Compile Include="Game\Session\ServerMessage.cs" />
     <Compile Include="Game\Session\TutorialPlay.cs" />
+    <Compile Include="Game\Social\Blacklist.cs" />
     <Compile Include="Game\Social\Friends.cs" />
     <Compile Include="Game\Social\FriendsActions.cs" />
     <Compile Include="Game\Alignement\Alignment.cs" />

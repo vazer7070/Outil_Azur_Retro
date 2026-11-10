@@ -15,21 +15,27 @@ using Tool_BotProtocol.Game.Social;
 namespace Outil_Azur_complet.Bot.Panels
 {
     /// <summary>
-    /// Volet Amis : la fenêtre <c>Friends</c> du client 1.34 (742 × 438) rendue dans le tiroir. Onglets Amis / Ennemis
-    /// (l'ouverture et chaque changement d'onglet envoient <c>FL</c> / <c>iL</c>), fiche du conjoint (<c>FS</c> : buste, niveau,
+    /// Volet Amis : la fenêtre <c>Friends</c> du client 1.34 (742 × 438) rendue dans le tiroir. Onglets Amis / Ennemis / Ignorés
+    /// (l'ouverture et chaque changement d'onglet envoient <c>FL</c> / <c>iL</c> ; l'onglet « Ignorés » n'envoie rien), fiche du conjoint (<c>FS</c> : buste, niveau,
     /// zone, « Rejoindre » <c>FJS</c>, « Suivre le déplacement » <c>FJC±</c>), lignes « Connectés » (alignement, classe,
     /// « Compte (nom) », niveau, épée en combat, × pour retirer) et « Non connectés » (compte, ×), champ « Ajouter »
     /// (<c>FA%&lt;nom&gt;</c> / <c>iA%&lt;nom&gt;</c> puis la liste, comme le client) et case « M'avertir lors de la connexion
     /// de l'un de mes amis » (<c>FO±</c>). Un clic sur un joueur connecté ouvre son menu (informations, message privé,
     /// invitation, retrait), un double clic prépare un message privé, comme <c>itemSelected</c> / <c>itemdblClick</c> du client.
-    /// L'onglet « Ignorés » du client (liste noire locale du chat) n'existe pas dans le bot.
+    /// Onglet « Ignorés » (lot X37) : la liste noire locale du compte (<see cref="Blacklist"/>, <c>updateIgnoreList</c> du
+    /// client) dans la liste du haut (illustration de classe quand le joueur a été ignoré depuis son sprite, nom, ×), sans
+    /// liste « Non connectés » ; « Ajouter » y ajoute un nom sans rien envoyer, × le retire. Le menu d'une ligne porte, comme
+    /// <c>showPlayerPopupMenu</c>, la ligne « (Ignoré(e)) » et « Ignorer pour la session » / « Ne plus ignorer ce joueur ».
+    /// Sous le texte de l'onglet, une ligne rappelle l'état « absent » ou « invisible » du personnage (<c>Im037</c> /
+    /// <c>Im050</c>, lot X37) : le client ne le montre nulle part, le bot l'écrit ici pour que le joueur sache pourquoi ses
+    /// amis ne peuvent plus lui écrire.
     /// </summary>
     public sealed class FriendsPanel : GamePanel
     {
         private const string Reference = "AMIS";
         private FriendListKind tab = FriendListKind.Friends;
         private FriendsTabStrip tabs;
-        private Label info, onlineTitle, offlineTitle, addTitle, status;
+        private Label info, presence, onlineTitle, offlineTitle, addTitle, status;
         private SpouseCard spouse;
         private FriendRowList online, offline;
         private Panel onlineArea, offlineArea;
@@ -38,6 +44,8 @@ namespace Outil_Azur_complet.Bot.Panels
         private CheckBox warn;
         private ToolTip tips;
         private FriendsActions bound;
+        private Blacklist boundBlacklist;
+        private Tool_BotProtocol.Game.Chat.PlayerPresence boundPresence;
         private PanelHost watched;
         private bool fillingWarn;
 
@@ -48,6 +56,8 @@ namespace Outil_Azur_complet.Bot.Panels
         public FriendRowList OnlineList => online;
         public FriendRowList OfflineList => offline;
         public SpouseCard SpouseView => spouse;
+        /// <summary>Ligne « absent » / « invisible » du personnage ; vide et cachée quand il n'est ni l'un ni l'autre.</summary>
+        public string PresenceText => presence == null || !presence.Visible ? string.Empty : presence.Text;
         /// <summary>Dernier menu de joueur construit (tests, diagnostic) ; il se libère à sa fermeture.</summary>
         public ContextMenuStrip LastMenu { get; private set; }
 
@@ -59,6 +69,8 @@ namespace Outil_Azur_complet.Bot.Panels
             tabs.TabClicked += (s, kind) => SelectTab(kind);
             info = MakeLabel(string.Empty, 8.25f); info.Dock = DockStyle.Top; info.Height = 20; info.ForeColor = BotUi.Muted;
             info.TextAlign = ContentAlignment.MiddleLeft; info.AutoEllipsis = true; info.Name = "friends-info";
+            presence = MakeLabel(string.Empty, 8.25f, true); presence.Dock = DockStyle.Top; presence.Height = 20; presence.ForeColor = BotUi.Olive;
+            presence.TextAlign = ContentAlignment.MiddleLeft; presence.AutoEllipsis = true; presence.Name = "friends-presence"; presence.Visible = false;
 
             spouse = new SpouseCard { Dock = DockStyle.Top, Visible = false, Name = "friends-spouse" };
             spouse.JoinClicked += async (s, e) => await Run(friends => friends.JoinSpouseAsync());
@@ -106,7 +118,7 @@ namespace Outil_Azur_complet.Bot.Panels
             // Ordre d'ancrage : le dernier ajouté prend le bord en premier. En haut : onglets, texte, conjoint, titre
             // « Connectés » ; en bas, de bas en haut : statut, case, champ, titre « Ajouter », non connectés et leur titre ;
             // la liste des connectés (ajoutée la première) remplit le reste.
-            page.Controls.Add(onlineArea); page.Controls.Add(onlineTitle); page.Controls.Add(spouse); page.Controls.Add(info); page.Controls.Add(tabs);
+            page.Controls.Add(onlineArea); page.Controls.Add(onlineTitle); page.Controls.Add(spouse); page.Controls.Add(presence); page.Controls.Add(info); page.Controls.Add(tabs);
             page.Controls.Add(offlineTitle); page.Controls.Add(offlineArea); page.Controls.Add(addTitle); page.Controls.Add(addBar);
             page.Controls.Add(warn); page.Controls.Add(status);
             return page;
@@ -128,6 +140,10 @@ namespace Outil_Azur_complet.Bot.Panels
                 bound.ErrorBox += OnErrorBox;
                 bound.WindowOpen = Host != null && Host.IsOpen(this);
             }
+            boundBlacklist = game.Interactions?.Blacklist;
+            if (boundBlacklist != null) boundBlacklist.Changed += OnFriendsChanged;
+            boundPresence = game.Presence;
+            if (boundPresence != null) boundPresence.Changed += OnFriendsChanged;
             watched = Host;
             if (watched != null) { watched.PanelShown += OnPanelShown; watched.PanelClosed += OnPanelClosed; }
         }
@@ -140,8 +156,10 @@ namespace Outil_Azur_complet.Bot.Panels
                 bound.ErrorBox -= OnErrorBox;
                 bound.WindowOpen = false;
             }
+            if (boundBlacklist != null) boundBlacklist.Changed -= OnFriendsChanged;
+            if (boundPresence != null) boundPresence.Changed -= OnFriendsChanged;
             if (watched != null) { watched.PanelShown -= OnPanelShown; watched.PanelClosed -= OnPanelClosed; }
-            bound = null; watched = null;
+            bound = null; boundBlacklist = null; boundPresence = null; watched = null;
         }
 
         // ----- Ouverture, onglets (fil de l'interface) -----
@@ -151,7 +169,8 @@ namespace Outil_Azur_complet.Bot.Panels
             if (!ReferenceEquals(e?.Panel, this) || bound == null || bound.WindowOpen) return;
             // Comme loadUIAutoHideComponent("Friends") : la liste de l'onglet courant est demandée à l'ouverture.
             bound.WindowOpen = true;
-            _ = Run(friends => friends.RefreshAsync(tab));
+            if (tab == FriendListKind.Ignored) RefreshView();
+            else _ = Run(friends => friends.RefreshAsync(tab));
         }
 
         private void OnPanelClosed(object sender, PanelEventArgs e)
@@ -159,13 +178,16 @@ namespace Outil_Azur_complet.Bot.Panels
             if (ReferenceEquals(e?.Panel, this) && bound != null) bound.WindowOpen = false;
         }
 
-        /// <summary>Change d'onglet et demande sa liste (<c>FL</c> / <c>iL</c>), comme <c>setCurrentTab</c> du client.</summary>
+        /// <summary>
+        /// Change d'onglet et demande sa liste (<c>FL</c> / <c>iL</c>), comme <c>setCurrentTab</c> du client ; l'onglet « Ignorés »
+        /// relit la liste noire locale sans rien envoyer (<c>updateIgnoreList</c>).
+        /// </summary>
         public void SelectTab(FriendListKind kind)
         {
             if (tab == kind && tabs != null && tabs.Selected == kind) return;
             tab = kind;
             RefreshView();
-            _ = Run(friends => friends.RefreshAsync(kind));
+            if (kind != FriendListKind.Ignored) _ = Run(friends => friends.RefreshAsync(kind));
         }
 
         // ----- Événements du modèle (fil réseau) -----
@@ -187,20 +209,28 @@ namespace Outil_Azur_complet.Bot.Panels
         {
             FriendsActions friends = Game?.Interactions?.Friends;
             if (friends == null || online == null || IsDisposed) return;
-            bool enemies = tab == FriendListKind.Enemies;
+            bool enemies = tab == FriendListKind.Enemies, ignoring = tab == FriendListKind.Ignored;
             tabs.Selected = tab;
-            info.Text = enemies ? FriendsTexts.Get("FRIENDS_INFO_ENEMIES", "Liste de vos ennemis") : FriendsTexts.Get("FRIENDS_INFO_FRIENDS", "Liste de vos amis");
+            info.Text = ignoring ? FriendsTexts.Get("FRIENDS_INFO_IGNORE", "Liste des joueurs ignorés pour cette session de jeu")
+                : enemies ? FriendsTexts.Get("FRIENDS_INFO_ENEMIES", "Liste de vos ennemis") : FriendsTexts.Get("FRIENDS_INFO_FRIENDS", "Liste de vos amis");
+            tips.SetToolTip(info, ignoring ? FriendsTexts.Get("IGNORED_DESC",
+                "Ignorer un joueur permet de ne plus être importuné par les défis, invitations de groupe, invitations de guilde, échanges et messages venant de ce joueur.") : null);
+            RefreshPresence();
+            // Friends.initTexts du client : l'onglet « Ignorés » n'a qu'une liste (colonne « Nom »), sans titres ni « Non connectés ».
+            online.NamesOnly = ignoring;
+            offlineArea.Visible = offlineTitle.Visible = onlineTitle.Visible = !ignoring;
             IReadOnlyList<FriendEntry> list = friends.List(tab);
             FriendEntry[] connected = list.Where(entry => entry.IsOnline).ToArray(), away = list.Where(entry => !entry.IsOnline).ToArray();
             online.SetEntries(connected);
             offline.SetEntries(away);
-            string empty = friends.HasReceived(tab) ? "Aucun joueur." : "Liste non reçue : ouvrez l'onglet une fois connecté.";
+            string empty = ignoring ? "Aucun joueur ignoré." : friends.HasReceived(tab) ? "Aucun joueur." : "Liste non reçue : ouvrez l'onglet une fois connecté.";
             online.EmptyText = offline.EmptyText = empty;
             onlineTitle.Text = FriendsTexts.Get("ONLINE", "Connectés") + " (" + connected.Length.ToString(CultureInfo.CurrentCulture) + ")";
             offlineTitle.Text = FriendsTexts.Get("OFFLINE", "Non connectés") + " (" + away.Length.ToString(CultureInfo.CurrentCulture) + ")";
-            addTitle.Text = enemies ? FriendsTexts.Get("ADD_AN_ENEMY", "Ajouter un ennemi") : FriendsTexts.Get("ADD_A_FRIEND", "Ajouter un ami");
+            addTitle.Text = ignoring ? FriendsTexts.Get("ADD_A_IGNORED", "Ajouter un joueur à ignorer")
+                : enemies ? FriendsTexts.Get("ADD_AN_ENEMY", "Ajouter un ennemi") : FriendsTexts.Get("ADD_A_FRIEND", "Ajouter un ami");
 
-            SpouseInfo married = enemies ? null : friends.Spouse;
+            SpouseInfo married = enemies || ignoring ? null : friends.Spouse;
             spouse.Visible = married != null;
             spouse.SetSpouse(married, Connected, Account?.IsFighting() == true);
 
@@ -208,8 +238,25 @@ namespace Outil_Azur_complet.Bot.Panels
             try { warn.Checked = friends.WarnOnFriendLogin == true; }
             finally { fillingWarn = false; }
             warn.Enabled = Connected;
-            addButton.Enabled = Connected;
+            // La liste noire est locale : on peut y ajouter un nom même hors connexion, comme dans le client.
+            addButton.Enabled = Connected || ignoring;
             status.Text = friends.LastMessage;
+        }
+
+        /// <summary>
+        /// État « absent » (<c>BYA</c>, <c>Im037</c>) ou « invisible » (<c>BYI</c>, <c>Im050</c>) du personnage, lu dans
+        /// <see cref="Tool_BotProtocol.Game.Chat.PlayerPresence"/>. Le client n'a aucun marqueur : cette ligne est propre au bot.
+        /// </summary>
+        private void RefreshPresence()
+        {
+            var state = Game?.Presence;
+            bool away = state?.IsAway == true, invisible = state?.IsInvisible == true;
+            presence.Visible = away || invisible;
+            presence.Text = away && invisible ? "Absent et invisible : aucun message privé ne vous parvient."
+                : away ? "Absent : aucun message privé ne vous parvient (/away pour revenir)."
+                : invisible ? "Invisible : seuls vos amis peuvent vous écrire (/invisible pour revenir)." : string.Empty;
+            tips.SetToolTip(presence, away ? Tool_BotProtocol.Game.Chat.PlayerPresence.AwayWarning
+                : invisible ? Tool_BotProtocol.Game.Chat.PlayerPresence.InvisibleWarning : null);
         }
 
         // ----- Actions -----
@@ -261,13 +308,32 @@ namespace Outil_Azur_complet.Bot.Panels
                 ForeColor = BotUi.Ink, ShowImageMargin = false, AccessibleName = "Menu de " + name, Name = "friends-entry-menu" };
             strip.Items.Add(new ToolStripLabel(name.Replace("&", "&&")) { Tag = ActorContextMenu.HeaderTag, Font = BotFonts.Get(8.25f, FontStyle.Bold),
                 ForeColor = BotUi.Ink, AccessibleName = "Joueur : " + name });
+            // getPlayerPopupMenu : « (Ignoré(e)) » sous le nom, puis « Ignorer pour la session » ou « Ne plus ignorer ce joueur ».
+            Blacklist blacklist = game.Interactions.Blacklist;
+            bool ignored = blacklist != null && blacklist.Contains(name);
+            if (ignored)
+                strip.Items.Add(new ToolStripLabel("(" + Blacklist.IgnoredWord + ")") { ForeColor = BotUi.Muted, AccessibleName = "Joueur ignoré" });
+            if (blacklist != null)
+            {
+                var toggle = new ToolStripMenuItem(ignored ? Blacklist.StopIgnoring : Blacklist.IgnoreForSession)
+                {
+                    ToolTipText = ignored ? "Retire ce joueur de la liste des ignorés" : "Liste locale : aucun paquet envoyé",
+                    AccessibleName = ignored ? Blacklist.StopIgnoring : Blacklist.IgnoreForSession,
+                };
+                int? gfx = entry.Gfx;
+                toggle.Click += (s, e) => Feedback(ignored ? (blacklist.Remove(name) ? Blacklist.NoMoreIgnored(name) : null) : blacklist.Ignore(name, gfx));
+                strip.Items.Add(toggle);
+            }
             AddItem(strip, MapActionTexts.Whois, "Envoie BW" + name, () => game.Interactions.MapActions.WhoisAsync(name));
             AddItem(strip, MapActionTexts.PrivateMessage, "Prépare « /w " + name + " » dans la console",
                 () => Task.FromResult(game.Interactions.MapActions.RequestPrivateMessage(name)));
             AddItem(strip, MapActionTexts.InviteToParty, "Envoie PI" + name, () => game.Interactions.Party.InviteAsync(name));
-            strip.Items.Add(new ToolStripSeparator());
-            AddItem(strip, "Retirer de la liste", "Envoie " + (kind == FriendListKind.Enemies ? "iD" : "FD") + entry.RemoveTarget,
-                () => game.Interactions.Friends.RemoveAsync(kind, entry));
+            if (kind != FriendListKind.Ignored)
+            {
+                strip.Items.Add(new ToolStripSeparator());
+                AddItem(strip, "Retirer de la liste", "Envoie " + (kind == FriendListKind.Enemies ? "iD" : "FD") + entry.RemoveTarget,
+                    () => game.Interactions.Friends.RemoveAsync(kind, entry));
+            }
             LastMenu = strip;
             Point where = location ?? online.PointToClient(Cursor.Position);
             strip.Closed += (s, e) => DisposeMenuLater(strip);
@@ -300,11 +366,11 @@ namespace Outil_Azur_complet.Bot.Panels
         }
     }
 
-    /// <summary>Onglets « Amis » / « Ennemis » de la fenêtre du client (<c>_btnTabFriends</c>, <c>_btnTabEnemies</c>).</summary>
+    /// <summary>Onglets « Amis » / « Ennemis » / « Ignorés » de la fenêtre du client (<c>_btnTabFriends</c>, <c>_btnTabEnemies</c>, <c>_btnTabIgnore</c>).</summary>
     public sealed class FriendsTabStrip : Control
     {
         public const int TabHeight = 24;
-        private static readonly FriendListKind[] Kinds = { FriendListKind.Friends, FriendListKind.Enemies };
+        private static readonly FriendListKind[] Kinds = { FriendListKind.Friends, FriendListKind.Enemies, FriendListKind.Ignored };
         private FriendListKind selected = FriendListKind.Friends;
 
         public FriendsTabStrip()
@@ -321,11 +387,11 @@ namespace Outil_Azur_complet.Bot.Panels
             set { if (selected == value) return; selected = value; Invalidate(); }
         }
 
-        /// <summary>Rectangle de l'onglet (moitié de la largeur chacun).</summary>
+        /// <summary>Rectangle de l'onglet (un tiers de la largeur chacun, dans l'ordre du client).</summary>
         public Rectangle TabBounds(FriendListKind kind)
         {
-            int width = Math.Max(40, (Width - 6) / 2);
-            return new Rectangle(kind == FriendListKind.Friends ? 0 : width + 4, 0, width, TabHeight);
+            int width = Math.Max(40, (Width - 2 - 4 * (Kinds.Length - 1)) / Kinds.Length);
+            return new Rectangle(Array.IndexOf(Kinds, kind) * (width + 4), 0, width, TabHeight);
         }
 
         /// <summary>Simule un clic sur l'onglet (raccourci clavier, tests).</summary>
@@ -377,6 +443,7 @@ namespace Outil_Azur_complet.Bot.Panels
         private readonly ToolTip tips = new ToolTip { InitialDelay = 300, ReshowDelay = 100 };
         private IReadOnlyList<FriendEntry> items = new FriendEntry[0];
         private int hover = -1;
+        private bool namesOnly;
         private string emptyText = "Aucun joueur.";
 
         public FriendRowList(bool connectedRows)
@@ -394,6 +461,11 @@ namespace Outil_Azur_complet.Bot.Panels
 
         public IReadOnlyList<FriendEntry> Entries => items;
         public bool Detailed => detailed;
+        /// <summary>
+        /// Colonnes de l'onglet « Ignorés » du client (<c>["", Nom, "", ""]</c>) : l'illustration de classe et le nom seulement,
+        /// sans niveau ni épée de combat.
+        /// </summary>
+        public bool NamesOnly { get => namesOnly; set { if (namesOnly == value) return; namesOnly = value; Invalidate(); } }
         public string EmptyText { get => emptyText; set { if (emptyText == value) return; emptyText = value ?? string.Empty; if (items.Count == 0) Invalidate(); } }
 
         private int Top0 => detailed ? HeaderHeight : 0;
@@ -480,10 +552,15 @@ namespace Outil_Azur_complet.Bot.Panels
             {
                 if (detailed)
                 {
-                    TextRenderer.DrawText(graphics, FriendsTexts.Get("ACCOUNT", "Compte") + " (" + FriendsTexts.Get("NAME", "nom") + ")", BotFonts.Get(8, FontStyle.Bold),
+                    string nameColumn = FriendsTexts.Get("NAME", "nom");
+                    // Onglet « Ignorés » : « Nom » avec sa majuscule (substr(0, 1).toUpperCase() du client), sans colonne de niveau.
+                    string header = namesOnly ? (nameColumn.Length > 0 ? char.ToUpper(nameColumn[0], CultureInfo.CurrentCulture) + nameColumn.Substring(1) : nameColumn)
+                        : FriendsTexts.Get("ACCOUNT", "Compte") + " (" + nameColumn + ")";
+                    TextRenderer.DrawText(graphics, header, BotFonts.Get(8, FontStyle.Bold),
                         new Rectangle(36, 0, Math.Max(10, levelX - 40), HeaderHeight), BotUi.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(graphics, FriendsTexts.Get("LEVEL", "Niveau"), BotFonts.Get(8, FontStyle.Bold), new Rectangle(levelX + 3, 0, LevelWidth - 4, HeaderHeight),
-                        BotUi.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    if (!namesOnly)
+                        TextRenderer.DrawText(graphics, FriendsTexts.Get("LEVEL", "Niveau"), BotFonts.Get(8, FontStyle.Bold), new Rectangle(levelX + 3, 0, LevelWidth - 4, HeaderHeight),
+                            BotUi.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                     graphics.DrawLine(rule, 0, HeaderHeight - 1, Width, HeaderHeight - 1);
                 }
                 if (items.Count == 0)
@@ -508,12 +585,16 @@ namespace Outil_Azur_complet.Bot.Panels
                         left = 38;
                         string label = entry.Account != null && !string.Equals(entry.Account, entry.Name, StringComparison.Ordinal)
                             ? entry.Account + " (" + entry.Name + ")" : entry.Name;
-                        TextRenderer.DrawText(graphics, label, BotFonts.Get(8.25f, FontStyle.Bold), new Rectangle(left, row.Y, Math.Max(10, levelX - left - 2), RowHeight),
+                        TextRenderer.DrawText(graphics, label, BotFonts.Get(8.25f, FontStyle.Bold),
+                            new Rectangle(left, row.Y, Math.Max(10, (namesOnly ? Width - RemoveSize - 8 : levelX) - left - 2), RowHeight),
                             BotUi.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                        TextRenderer.DrawText(graphics, entry.LevelText, BotFonts.Get(8.25f), new Rectangle(levelX + 3, row.Y, LevelWidth - 4, RowHeight), BotUi.Ink,
+                        if (!namesOnly) TextRenderer.DrawText(graphics, entry.LevelText, BotFonts.Get(8.25f), new Rectangle(levelX + 3, row.Y, LevelWidth - 4, RowHeight), BotUi.Ink,
                             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                        graphics.DrawLine(rule, levelX, row.Y, levelX, row.Bottom - 1);
-                        graphics.DrawLine(rule, fightX, row.Y, fightX, row.Bottom - 1);
+                        if (!namesOnly)
+                        {
+                            graphics.DrawLine(rule, levelX, row.Y, levelX, row.Bottom - 1);
+                            graphics.DrawLine(rule, fightX, row.Y, fightX, row.Bottom - 1);
+                        }
                         if (entry.IsInFight)
                         {
                             var place = new RectangleF(fightX + (FightWidth - 14) / 2f, row.Y + 3, 14, 14);
@@ -543,7 +624,8 @@ namespace Outil_Azur_complet.Bot.Panels
             if (index < 0) { tips.SetToolTip(this, null); return; }
             FriendEntry entry = items[index];
             string text = entry.Name;
-            if (entry.IsOnline)
+            if (entry.IsIgnored) text += "\n" + Blacklist.IgnoredWord;
+            else if (entry.IsOnline)
                 text += "\n" + FriendsTexts.Get("LEVEL", "Niveau") + " : " + (entry.LevelText.Length > 0 ? entry.LevelText : "?") + "\n" + FriendsTexts.State(entry.State);
             if (entry.IsPartial) text += "\n(détails à la prochaine liste)";
             tips.SetToolTip(this, text);

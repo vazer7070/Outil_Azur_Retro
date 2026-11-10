@@ -65,7 +65,6 @@ namespace Tool_BotProtocol.Game.Actions
         private static readonly IReadOnlyList<MapFightInfo> NoFights = new MapFightInfo[0];
 
         private readonly object sync = new object();
-        private readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private ChallengeInfo pending;
         private int fightCount;
         private int fightsMapId = int.MinValue;
@@ -103,11 +102,13 @@ namespace Tool_BotProtocol.Game.Actions
         public WhoisInfo LastWhois { get { lock (sync) return lastWhois; } }
         /// <summary>Dernier code d'erreur de <c>GA;903</c> (<c>o</c>, <c>z</c>, <c>c</c>…), ou <c>null</c>.</summary>
         public string LastJoinError { get { lock (sync) return lastJoinError; } }
-        /// <summary>Joueurs ignorés pour la session (« Ignorer » d'un duel, <c>TEMPORARY_BLACKLISTED</c>).</summary>
-        public IReadOnlyCollection<string> IgnoredPlayers { get { lock (sync) return ignored.ToArray(); } }
+        /// <summary>Joueurs ignorés pour la session : la liste noire unique du compte (<see cref="Social.Blacklist"/>, lot X37).</summary>
+        public IReadOnlyCollection<string> IgnoredPlayers => Social.Blacklist.Of(Account)?.Names ?? new string[0];
 
         public MapFightInfo GetFight(long fightId) => Fights.FirstOrDefault(fight => fight.FightId == fightId);
-        public bool IsIgnored(string name) { lock (sync) return !string.IsNullOrEmpty(name) && ignored.Contains(name); }
+        public bool IsIgnored(string name) => Social.Blacklist.Of(Account)?.Contains(name) ?? false;
+        /// <summary>Apparence d'un joueur de la carte pour la liste noire (<c>gfxID</c> du sprite), ou <c>null</c>.</summary>
+        public static int? SpriteGfx(PlayerActor player) => player != null && player.Gfx > 0 ? player.Gfx : (int?)null;
 
         private int CurrentMapId => Account?.Game?.Map?.MapID ?? 0;
         private long SelfId => Account?.Game?.character?.id ?? 0;
@@ -291,8 +292,9 @@ namespace Tool_BotProtocol.Game.Actions
             ChallengeInfo current = PendingChallenge;
             if (current == null || current.Direction != ChallengeDirection.Incoming || current.ChallengerId != challengerId)
                 return Task.FromResult(Refuse("Aucun duel de ce joueur n'attend de réponse."));
-            lock (sync) ignored.Add(current.ChallengerName);
-            Log(MapActionTexts.TemporaryIgnored(current.ChallengerName));
+            // Bouton « Ignorer » du client : addToBlacklist(joueur) sans apparence, ligne TEMPORARY_BLACKLISTED du chat, puis le refus.
+            string text = Social.Blacklist.Of(Account)?.Ignore(current.ChallengerName);
+            if (text != null) LastMessage = text;
             return RefuseChallengeAsync(challengerId);
         }
 
@@ -456,7 +458,8 @@ namespace Tool_BotProtocol.Game.Actions
             }
             if (!forMe) return;
             bool busy, ignore;
-            lock (sync) { busy = pending != null; ignore = ignored.Contains(challenger); }
+            lock (sync) busy = pending != null;
+            ignore = IsIgnored(challenger);
             if (busy || ignore)
             {
                 // Le client refuse d'office pendant qu'une boîte de duel est ouverte, ou si le demandeur est ignoré.
@@ -654,7 +657,7 @@ namespace Tool_BotProtocol.Game.Actions
             MarriageRequest dropped;
             lock (sync)
             {
-                pending = null; ignored.Clear(); fightCount = 0; fightsMapId = int.MinValue; fights = NoFights;
+                pending = null; fightCount = 0; fightsMapId = int.MinValue; fights = NoFights;
                 lastWhois = null; pendingWhois = null; lastJoinError = null;
                 dropped = pendingMarriage; pendingMarriage = null;
             }

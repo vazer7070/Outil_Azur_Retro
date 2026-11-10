@@ -5,11 +5,15 @@ using Tool_BotProtocol.Game.Data;
 
 namespace Tool_BotProtocol.Game.Social
 {
-    /// <summary>Liste concernée : amis (<c>F…</c>) ou ennemis (<c>i…</c>), les deux onglets de la fenêtre <c>Friends</c> du client.</summary>
+    /// <summary>
+    /// Liste concernée : amis (<c>F…</c>), ennemis (<c>i…</c>) ou joueurs ignorés (liste noire locale, aucun paquet : lot X37),
+    /// les trois onglets de la fenêtre <c>Friends</c> du client.
+    /// </summary>
     public enum FriendListKind
     {
         Friends,
         Enemies,
+        Ignored,
     }
 
     /// <summary>
@@ -62,6 +66,14 @@ namespace Tool_BotProtocol.Game.Social
         /// compte un nom de compte, <c>SocketManager.GAME_SEND_ADD_ENEMY</c>). La prochaine liste <c>iL</c> la remplace.
         /// </summary>
         public bool IsPartial { get; private set; }
+        /// <summary>Ligne de l'onglet « Ignorés » : un nom et, parfois, une apparence ; ni compte, ni niveau, ni alignement.</summary>
+        public bool IsIgnored { get; private set; }
+
+        /// <summary>
+        /// Ligne de l'onglet « Ignorés » (<c>Friends.updateIgnoreList</c> du client : <c>{name, gfxID}</c> dans la liste du haut).
+        /// </summary>
+        public static FriendEntry ForIgnored(BlacklistEntry ignored) => ignored == null ? null
+            : new FriendEntry { Account = null, Name = ignored.Name, State = FriendState.Unknown, Gfx = ignored.Gfx, IsIgnored = true };
 
         /// <summary>
         /// Cible du bouton « retirer » de la ligne du client : <c>*&lt;compte&gt;</c> si le compte est connu
@@ -216,7 +228,7 @@ namespace Tool_BotProtocol.Game.Social
             LangData.Combine(Get(key, fallback), gender, true) ?? fallback;
 
         public static string Title(FriendListKind kind) =>
-            kind == FriendListKind.Enemies ? Get("ENEMIES", "Ennemis") : Get("FRIENDS", "Amis");
+            kind == FriendListKind.Enemies ? Get("ENEMIES", "Ennemis") : kind == FriendListKind.Ignored ? Get("IGNORED", "Ignorés") : Get("FRIENDS", "Amis");
 
         /// <summary>État affiché par le client après le niveau (« dans le village. », « dans un combat. », « Quelque part ! »).</summary>
         public static string State(FriendState state)

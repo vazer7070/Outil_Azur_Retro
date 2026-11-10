@@ -98,6 +98,9 @@ namespace Tool_BotProtocol.Game.Actions
             return text + Get("DO_U_ATTACK", "Agresser %1 ?", target);
         }
 
+        /// <summary>« Mettre à la porte » du menu d'un visiteur de sa maison (<c>KICKOFF</c>, lot X37).</summary>
+        public static string KickOff => Get("KICKOFF", "Mettre à la porte");
+
         // Menu de son propre personnage, tombe et mariage (lot X2).
         public static string HitHimself => Get("HIT_HIMSELF", "Se frapper");
         public static string FreeMySoul => Get("FREE_MY_SOUL", "Libérer mon âme");
