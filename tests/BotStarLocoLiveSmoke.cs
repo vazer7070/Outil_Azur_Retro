@@ -504,6 +504,7 @@ internal static partial class Live
         await Scenario("x33. Flèche Magique contre A : mode tactique au placement sans paquet, cible derrière un mur exclue et refusée, cible visible lancée (GA;300), retour au décor normal (lot X33)", 180, TacticSightAsync).ConfigureAwait(false);
         await Scenario("x9. défis d'un combat contre des monstres : Gd lus et dans la colonne de la fenêtre, « Voir la cible » → Gdi → Gf en drapeau, GdOK / GdKO dans le chat, bonus de challenges du résultat (lot X9)", 600, ChallengeFightsAsync).ConfigureAwait(false);
         await Scenario("x14. temple des guildes : Entrée → focus du chat puis ligne envoyée, Échap → carte ; plot → gn, « Créer » → gCK, onglets Maisons (gIH+) et Enclos (gIF0) sans « Rejoindre », gh / gf refusés sur place, départ gKK ; groupe : colonne, portraits, menu, suivi IC / PF+, PV → boussole effacée (lot X14)", 150, GuildColumnChatAsync).ConfigureAwait(false);
+        await Scenario("x37. duel de A vu par B : Gc+ puis Gt par équipe, survol d'une épée → « nom(niveau) », Gc- au lancement ; menu d'un joueur : « Ignorer pour la session » sans paquet, défi refusé d'office (GA902), message privé caché, « Ne plus ignorer ce joueur » ; « Mettre à la porte » selon les maisons du serveur (lot X37)", 240, IgnoreAndSwordsAsync).ConfigureAwait(false);
         // Toujours en dernier : arrête puis redémarre le serveur de jeu (A et B restent déconnectés).
         await Scenario("x3c. serveur de jeu arrêté en pleine partie : boîte de perte de connexion, « Oui » reconnecte A (lot X3)", 360, GameStopAsync).ConfigureAwait(false);
     }
@@ -6341,5 +6342,225 @@ internal static partial class Live
                 }
             }
         }
+    }
+}
+
+// Scénario x37 (lot X37) : épées d'un duel vues de l'extérieur (Gt), joueur ignoré puis repris par son menu, mise à la porte.
+internal static partial class Live
+{
+    /// <summary>
+    /// Un personnage inventé C entre sur la carte de A et de B. A le défie : B, resté sur la carte avec sa fenêtre de jeu, reçoit
+    /// <c>Gc+</c> puis un <c>Gt&lt;équipe&gt;|+&lt;id&gt;;&lt;nom&gt;;&lt;niveau&gt;</c> par équipe (<c>Fight</c> de StarLoco) ; chaque épée garde son
+    /// combattant et son survol écrit « nom(niveau) », sans titre dans un défi. Le combat lancé (<c>GS</c>), <c>Gc-</c> retire les épées ;
+    /// C abandonne. Dans la fenêtre de A, « Ignorer pour la session » du menu de C n'envoie aucun paquet : la ligne
+    /// <c>TEMPORARY_BLACKLISTED</c> est écrite, le défi de C est refusé d'office (<c>GA902&lt;C&gt;</c>), son message privé (<c>cMKF</c>) reste
+    /// caché et un message privé vers lui est refusé sur place ; le menu montre alors « (Ignoré(e)) » et « Ne plus ignorer ce joueur », qui
+    /// rend à C ses messages et ses défis. « Mettre à la porte » (<c>hQ</c>) demande une maison possédée : StarLoco ne crée ses maisons
+    /// que des lignes de sa table statique <c>houses</c>, comptées ici ; vide, aucune porte ne répond et ce point n'est pas joué.
+    /// Compte et personnage supprimés de la base.
+    /// </summary>
+    private static async Task<string> IgnoreAndSwordsAsync()
+    {
+        RequireMaps();
+        await GoHome(a).ConfigureAwait(false);
+        if (a.MapId != b.MapId) await GoHome(b).ConfigureAwait(false);
+        if (a.MapId != b.MapId) throw new SkipScenario("A et B ne sont pas sur la même carte (" + a.MapId + " / " + b.MapId + ")");
+        Check(await WaitOnUi(() => window != null && window.IsHandleCreated && window.Visible && window.Map != null ? window : null, 20).ConfigureAwait(false) != null, "Pas de fenêtre de jeu pour A");
+        using (MySql.Data.MySqlClient.MySqlConnection db = OpenAccountsDatabase(out string schema))
+        {
+            var created = new List<InventedCharacter>();
+            var evidence = new List<string>();
+            LiveSession c = null;
+            GameClientFullform viewer = null;
+            Blacklist ignored = a.Account.Game.Interactions.Blacklist;
+            try
+            {
+                Cell place = FreeCellNear(a, 2, 6);
+                Check(place != null, "Aucune cellule libre près de A pour le troisième personnage");
+                InventedCharacter third = Invent(db, schema, a.Id, a.MapId, place.CellID, 10000, created);
+                c = new LiveSession("C", third.Login, third.Password);
+                LiveSession cs = c;
+                evidence.Add(await EnterExistingAsync(cs, third.Id, third.Name, a.MapId).ConfigureAwait(false));
+                Check(await a.Until(() => a.Map.GetActor(cs.Id) != null && b.Map.GetActor(cs.Id) != null && cs.Map.GetActor(a.Id) != null, 10).ConfigureAwait(false),
+                    "A, B et C ne se voient pas sur la carte " + a.MapId);
+                foreach (string name in ignored.Names) ignored.Remove(name);
+                MapActions actionsA = a.Account.Game.Interactions.MapActions, actionsC = cs.Account.Game.Interactions.MapActions;
+
+                // ---- 1. Duel de A et de C vu par B : épées (Gc+), équipes (Gt), survol dans la fenêtre de B.
+                viewer = await OnUi(() => { GameClientFullform opened = OpenScreen(b); opened.Location = new Point(120, 120); opened.Show(); return opened; }).ConfigureAwait(false);
+                Check(await WaitOnUi(() => viewer.IsHandleCreated && viewer.Visible && UserMapOf(viewer) != null ? viewer : null, 20).ConfigureAwait(false) != null, "La fenêtre de B ne s'est pas ouverte");
+                int markA = a.ReceivedCount, markB = b.ReceivedCount, markC = cs.ReceivedCount;
+                var challenge = await actionsA.ChallengeAsync(cs.Id).ConfigureAwait(false);
+                Check(challenge.Sent, "Défi refusé par le bot : " + challenge.Message);
+                await cs.Expect(p => p.StartsWith("GA;900;" + a.Id + ";", StringComparison.Ordinal), "GA;900 (défi reçu par C)", 10, markC).ConfigureAwait(false);
+                Check(await cs.Until(() => actionsC.PendingChallenge?.ChallengerId == a.Id, 5).ConfigureAwait(false), "C n'a pas de défi en attente");
+                var accept = await actionsC.AcceptChallengeAsync(a.Id).ConfigureAwait(false);
+                Check(accept.Sent, "Acceptation du défi refusée par le bot : " + accept.Message);
+                await a.Expect("GJK", "GJK (entrée en combat, A)", 15, markA).ConfigureAwait(false);
+                await cs.Expect("GJK", "GJK (entrée en combat, C)", 15, markC).ConfigureAwait(false);
+                string gc = await b.Expect(p => p.StartsWith("Gc+", StringComparison.Ordinal) && p.Contains("|" + a.Id + ";") && p.Contains("|" + cs.Id + ";"), "Gc+ (épées du duel chez B)", 10, markB).ConfigureAwait(false);
+                string gtA = await b.Expect(p => p.StartsWith("Gt" + a.Id + "|+" + a.Id + ";", StringComparison.Ordinal), "Gt de l'équipe de A chez B", 10, markB).ConfigureAwait(false);
+                string gtC = await b.Expect(p => p.StartsWith("Gt" + cs.Id + "|+" + cs.Id + ";", StringComparison.Ordinal), "Gt de l'équipe de C chez B", 10, markB).ConfigureAwait(false);
+                string lineA = a.CharacterName + "(" + gtA.Substring(gtA.LastIndexOf(';') + 1) + ")", lineC = third.Name + "(" + gtC.Substring(gtC.LastIndexOf(';') + 1) + ")";
+                Check(gtA == "Gt" + a.Id + "|+" + a.Id + ";" + a.CharacterName + ";" + gtA.Substring(gtA.LastIndexOf(';') + 1)
+                    && gtC == "Gt" + cs.Id + "|+" + cs.Id + ";" + third.Name + ";" + gtC.Substring(gtC.LastIndexOf(';') + 1), "Gt inattendus : " + gtA + " / " + gtC);
+                FightSwordsActor swords = null;
+                Check(await b.Until(() => (swords = b.Map.FightSwords.Values.FirstOrDefault(x => x.Team(a.Id) != null && x.Team(cs.Id) != null)) != null
+                    && swords.Team(a.Id).MembersText == lineA && swords.Team(cs.Id).MembersText == lineC, 10).ConfigureAwait(false),
+                    "Les épées de B ne gardent pas les combattants de Gt : " + (swords == null ? "pas d'épées"
+                        : "« " + swords.Team(a.Id).MembersText + " » / « " + swords.Team(cs.Id).MembersText + " », attendu « " + lineA + " » / « " + lineC + " »"));
+                FightTeamMember memberA = swords.Team(a.Id).Members[0];
+                Check(swords.FightType == 0 && memberA.Kind == FightTeamMemberKind.Player && memberA.Id == a.Id.ToString(CultureInfo.InvariantCulture)
+                    && swords.Team(a.Id).TotalLevel == memberA.Level && memberA.Level > 0,
+                    "Combattant de l'épée de A mal lu : type de combat " + swords.FightType + ", " + memberA.Kind + " " + memberA.Id + " niveau " + memberA.Level);
+                OverheadContent overA = OverheadLayer.DescribeTeam(swords, swords.Team(a.Id)), overC = OverheadLayer.DescribeTeam(swords, swords.Team(cs.Id));
+                Check(overA != null && overC != null && overA.Layout == OverheadLayout.Text && overA.Text == lineA && overC.Text == lineC && overA.Title == null && overC.Title == null
+                    && overA.Color == OverheadLayer.TextOther, "Surtête des épées : " + overA?.Text + " / " + overC?.Text + ", titre " + overA?.Title + ", couleur " + overA?.Color.ToString("X6"));
+                FightSwordsActor shown = swords;
+                Check(await WaitOnUi(() => HoverSword(viewer, shown, a.Id), 15).ConfigureAwait(false) != null,
+                    "Le survol de l'épée de A dans la fenêtre de B ne la désigne pas : " + await OnUi(() => SwordStates(viewer)).ConfigureAwait(false));
+                await Capture("23-reel-x37-epees", viewer).ConfigureAwait(false);
+                Check(await WaitOnUi(() => HoverSword(viewer, shown, cs.Id), 15).ConfigureAwait(false) != null,
+                    "Le survol de l'épée de C dans la fenêtre de B ne la désigne pas : " + await OnUi(() => SwordStates(viewer)).ConfigureAwait(false));
+                evidence.Add("duel : B reçoit " + gc + ", Gt" + a.Id + "|+" + a.Id + ";…;" + memberA.LevelText + " et Gt" + cs.Id + "|+… ; épées « " + lineA.Substring(lineA.LastIndexOf('(')) + " » et « "
+                    + lineC.Substring(lineC.LastIndexOf('(')) + " » après le nom, sans titre, survolées une à une dans sa fenêtre (échelle des surtêtes "
+                    + (await OnUi(() => UserMapOf(viewer).OverheadScale).ConfigureAwait(false)).ToString("0.##", CultureInfo.InvariantCulture) + ")");
+
+                // Les deux prêts : GS, Gc- retire les épées de la carte de B ; C abandonne.
+                Fights fa = a.Account.Game.Fight, fc = cs.Account.Game.Fight;
+                Check(await a.Until(() => fa.IsPlacement && fc.IsPlacement, 10).ConfigureAwait(false), "Placement du duel incomplet");
+                markB = b.ReceivedCount;
+                var ready = await fc.SetReadyAsync(true).ConfigureAwait(false);
+                Check(ready.Sent, "« Prêt » de C refusé par le bot : " + ready.Message);
+                await a.Expect(p => p == "GR1" + cs.Id, "GR1<C> chez A", 10, markA).ConfigureAwait(false);
+                await ReadyAsync(a, markA).ConfigureAwait(false);
+                await a.Expect("GS", "GS (début du combat)", 30, markA).ConfigureAwait(false);
+                string removed = await b.Expect(p => p == "Gc-" + shown.Id, "Gc-" + shown.Id + " chez B", 15, markB).ConfigureAwait(false);
+                Check(await b.Until(() => !b.Map.FightSwords.ContainsKey(shown.Id), 5).ConfigureAwait(false), "Les épées restent sur la carte de B après Gc-");
+                Check(await WaitOnUi(() => UserMapOf(viewer).GetActorVisualStates().Any(state => state.Entity is FightSwordsActor) ? null : "retirées", 10).ConfigureAwait(false) != null,
+                    "La fenêtre de B dessine encore les épées après Gc-");
+                int endA = a.ReceivedCount, endC = cs.ReceivedCount;
+                var giveUp = await fc.GiveUpAsync().ConfigureAwait(false);
+                Check(giveUp.Sent, "Abandon refusé par le bot : " + giveUp.Message);
+                await a.Expect("GE", "GE (fin du combat, A)", 20, endA).ConfigureAwait(false);
+                await cs.Expect(p => p.StartsWith("GE", StringComparison.Ordinal) || p.StartsWith("GV", StringComparison.Ordinal), "GE ou GV (fin du combat, C)", 20, endC).ConfigureAwait(false);
+                await WaitBackOnMap(a).ConfigureAwait(false); await WaitBackOnMap(cs).ConfigureAwait(false);
+                Check(await a.Until(() => a.Map.GetActor(cs.Id) != null && cs.Map.GetActor(a.Id) != null, 15).ConfigureAwait(false), "A et C ne se revoient pas après le combat");
+                evidence.Add("GS → " + removed + " : épées retirées de la carte et de la fenêtre de B ; abandon de C → GE");
+
+                // ---- 2. Menu de C dans la fenêtre de A : « Ignorer pour la session », puis « Ne plus ignorer ce joueur ».
+                Check(ignored.Count == 0, "Liste noire de A non vide avant le menu : " + string.Join(", ", ignored.Names));
+                int sentA = a.SentCount;
+                string[] menu = await ClickActorAsync(window, a.Map.GetActor(cs.Id) as MapActor, Blacklist.IgnoreForSession).ConfigureAwait(false);
+                Check(!menu.Contains(MapActionTexts.KickOff) && !menu.Contains(Blacklist.StopIgnoring), "Menu de C hors d'une maison et avant de l'ignorer : " + string.Join(" | ", menu));
+                Check(await a.Until(() => ignored.Contains(third.Name) && a.Account.Game.Chat.Messages.Any(m => m.Text == Blacklist.TemporaryIgnored(third.Name)), 5).ConfigureAwait(false),
+                    "« " + Blacklist.IgnoreForSession + " » n'ignore pas C ou n'écrit pas « " + Blacklist.TemporaryIgnored(third.Name) + " »");
+                await Task.Delay(500).ConfigureAwait(false);
+                Check(a.SentSince(sentA).Length == 0, "« " + Blacklist.IgnoreForSession + " » a envoyé " + string.Join(" ", a.SentSince(sentA)) + " (la liste du client est locale)");
+                Check(actionsA.IsIgnored(third.Name) && a.Account.Game.Interactions.Party.IsIgnored(third.Name) && a.Account.Game.Interactions.Exchange.IgnoredPlayers.Contains(third.Name),
+                    "La liste noire n'est pas la même pour les défis, le groupe et l'échange");
+
+                // Défi de C : refusé d'office, aucune demande gardée.
+                markA = a.ReceivedCount; markC = cs.ReceivedCount; sentA = a.SentCount;
+                var asked = await actionsC.ChallengeAsync(a.Id).ConfigureAwait(false);
+                Check(asked.Sent, "Défi de C refusé par le bot : " + asked.Message);
+                await a.Expect(p => p.StartsWith("GA;900;" + cs.Id + ";", StringComparison.Ordinal), "GA;900 (défi de C reçu par A)", 10, markA).ConfigureAwait(false);
+                Check(await a.Until(() => a.SentSince(sentA).Contains("GA902" + cs.Id), 5).ConfigureAwait(false), "A n'a pas refusé d'office le défi d'un joueur ignoré : " + string.Join(" ", a.SentSince(sentA)));
+                string refusal = await cs.Expect(p => p.StartsWith("GA;902;", StringComparison.Ordinal), "GA;902 (refus reçu par C)", 10, markC).ConfigureAwait(false);
+                Check(actionsA.PendingChallenge == null && await cs.Until(() => actionsC.PendingChallenge == null, 5).ConfigureAwait(false), "Un défi reste en attente après le refus d'office");
+
+                // Message privé de C : reçu (cMKF) mais caché ; message privé vers C : refusé sur place.
+                string hidden = "Caché " + DateTime.UtcNow.ToString("HHmmss", CultureInfo.InvariantCulture);
+                markA = a.ReceivedCount;
+                var whispered = await cs.Account.Game.Chat.WhisperAsync(a.CharacterName, hidden).ConfigureAwait(false);
+                Check(whispered.Sent, "Message privé de C refusé par le bot : " + whispered.Message);
+                string cmkf = await a.Expect(p => p.StartsWith("cMKF|", StringComparison.Ordinal) && p.Contains(hidden), "cMKF| du joueur ignoré", 10, markA).ConfigureAwait(false);
+                await Task.Delay(500).ConfigureAwait(false);
+                Check(!a.Account.Game.Chat.Messages.Any(m => m.Text.Contains(hidden)), "Le chat de A affiche le message privé d'un joueur ignoré");
+                sentA = a.SentCount;
+                var refusedWhisper = await a.Account.Game.Chat.WhisperAsync(third.Name, "Refusé").ConfigureAwait(false);
+                Check(!refusedWhisper.Sent && !refusedWhisper.Accepted && refusedWhisper.Message == Blacklist.CannotWhisper && a.SentSince(sentA).Length == 0,
+                    "Message privé vers un joueur ignoré : « " + refusedWhisper.Message + " », envoyé " + string.Join(" ", a.SentSince(sentA)));
+                await Capture("23-reel-x37-ignore").ConfigureAwait(false);
+                evidence.Add("« " + Blacklist.IgnoreForSession + " » (menu " + menu.Length + " entrées) : aucun paquet, « " + Blacklist.TemporaryIgnored("C") + " » ; défi de C → GA902" + "<C> d'office (C reçoit "
+                    + refusal.Substring(0, 7) + "…) ; " + cmkf.Substring(0, 5) + " reçu et caché ; message privé vers C refusé : « " + refusedWhisper.Message + " »");
+
+                // « (Ignoré(e)) » puis « Ne plus ignorer ce joueur » : toujours sans paquet.
+                sentA = a.SentCount;
+                string[] ignoredMenu = await ClickActorAsync(window, a.Map.GetActor(cs.Id) as MapActor, Blacklist.StopIgnoring).ConfigureAwait(false);
+                Check(ignoredMenu.Contains("(" + Blacklist.IgnoredWord + ")") && !ignoredMenu.Contains(Blacklist.IgnoreForSession), "Menu d'un joueur ignoré : " + string.Join(" | ", ignoredMenu));
+                Check(await a.Until(() => !ignored.Contains(third.Name) && ignored.Count == 0 && a.Account.Game.Chat.Messages.Any(m => m.Text == Blacklist.NoMoreIgnored(third.Name)), 5).ConfigureAwait(false),
+                    "« " + Blacklist.StopIgnoring + " » ne retire pas C ou n'écrit pas « " + Blacklist.NoMoreIgnored(third.Name) + " »");
+                await Task.Delay(300).ConfigureAwait(false);
+                Check(a.SentSince(sentA).Length == 0, "« " + Blacklist.StopIgnoring + " » a envoyé " + string.Join(" ", a.SentSince(sentA)));
+                string visible = "Visible " + DateTime.UtcNow.ToString("HHmmss", CultureInfo.InvariantCulture);
+                markA = a.ReceivedCount;
+                whispered = await cs.Account.Game.Chat.WhisperAsync(a.CharacterName, visible).ConfigureAwait(false);
+                Check(whispered.Sent, "Second message privé de C refusé par le bot : " + whispered.Message);
+                await a.Expect(p => p.StartsWith("cMKF|", StringComparison.Ordinal) && p.Contains(visible), "cMKF| du joueur repris", 10, markA).ConfigureAwait(false);
+                Check(await a.Until(() => a.Account.Game.Chat.Messages.Any(m => m.Text.Contains(visible)), 5).ConfigureAwait(false), "Le chat de A cache encore les messages de C après « " + Blacklist.StopIgnoring + " »");
+                // StarLoco ne remet à zéro la demande de duel qu'au refus : la nouvelle demande de C attend la réponse de A.
+                markA = a.ReceivedCount; markC = cs.ReceivedCount;
+                asked = await actionsC.ChallengeAsync(a.Id).ConfigureAwait(false);
+                Check(asked.Sent, "Second défi de C refusé par le bot : " + asked.Message);
+                await a.Expect(p => p.StartsWith("GA;900;" + cs.Id + ";", StringComparison.Ordinal), "GA;900 (second défi de C)", 10, markA).ConfigureAwait(false);
+                Check(await a.Until(() => actionsA.PendingChallenge?.ChallengerId == cs.Id, 5).ConfigureAwait(false), "Le défi d'un joueur repris n'attend pas la réponse de A");
+                var no = await actionsA.RefuseChallengeAsync(cs.Id).ConfigureAwait(false);
+                Check(no.Sent, "Refus du défi refusé par le bot : " + no.Message);
+                await cs.Expect(p => p.StartsWith("GA;902;", StringComparison.Ordinal), "GA;902 (refus du second défi)", 10, markC).ConfigureAwait(false);
+                evidence.Add("menu « " + string.Join(" | ", ignoredMenu.Skip(1).Take(2)).Replace(third.Name, "C") + " » → « " + Blacklist.NoMoreIgnored("C") + " » sans paquet : message privé de C affiché, son défi attend la réponse de A");
+
+                // ---- 3. « Mettre à la porte » (hQ) : seulement dans une maison possédée, que StarLoco tire de sa table statique houses.
+                evidence.Add(KickOffAvailability(db, schema));
+                return string.Join(" ; ", evidence);
+            }
+            finally
+            {
+                foreach (string name in ignored.Names) ignored.Remove(name);
+                // Fenêtre de B, session partagée : Hide puis Dispose, jamais Close (voir FightEventsAsync).
+                if (viewer != null) await OnUi(() => { if (!viewer.IsDisposed) { viewer.Hide(); viewer.Dispose(); } }).ConfigureAwait(false);
+                if (viewer != null && (b.Account.Connexion == null || !b.Account.Connexion.IsConnected())) Journal("!! [test] B n'est plus connecté après la fermeture de sa fenêtre");
+                await ForgetAsync(db, schema, c == null ? new LiveSession[0] : new[] { c }, created).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// La souris passe sur l'épée de l'équipe dans la vue de la fenêtre (fil d'interface) ; rend « ok » quand cette épée seule est
+    /// survolée, <c>null</c> tant qu'elle n'est pas dessinée.
+    /// </summary>
+    private static string HoverSword(GameClientFullform form, FightSwordsActor swords, long teamId)
+    {
+        UserMapControl map = UserMapOf(form);
+        if (map == null) return null;
+        int index = -1;
+        for (int i = 0; i < swords.Teams.Count; i++) if (swords.Teams[i].TeamId == teamId) index = i;
+        Func<UserMapControl.ActorVisualState[]> flags = () => map.GetActorVisualStates().Where(state => (state.Entity as FightSwordsActor)?.Id == swords.Id).ToArray();
+        UserMapControl.ActorVisualState target = flags().FirstOrDefault(state => state.MemberIndex == index);
+        if (target == null || target.SpriteBounds.Width <= 0 || target.SpriteBounds.Height <= 0) return null;
+        Point middle = Point.Round(new PointF(target.SpriteBounds.Left + target.SpriteBounds.Width / 2, target.SpriteBounds.Top + target.SpriteBounds.Height / 2));
+        MapMouseMove.Invoke(map, new object[] { new MouseEventArgs(MouseButtons.None, 0, middle.X, middle.Y, 0) });
+        UserMapControl.ActorVisualState[] after = flags();
+        return map.HoveredActor is FightSwordsActor && after.Count(state => state.IsHovered) == 1 && after.Any(state => state.IsHovered && state.MemberIndex == index) ? "ok" : null;
+    }
+
+    private static string SwordStates(GameClientFullform form) =>
+        string.Join(", ", (UserMapOf(form)?.GetActorVisualStates() ?? new UserMapControl.ActorVisualState[0]).Where(state => state.Entity is FightSwordsActor)
+            .Select(state => "épée " + state.MemberIndex + " " + Rectangle.Round(state.SpriteBounds) + (state.IsHovered ? " survolée" : ""))) + " ; survol : "
+        + (UserMapOf(form)?.HoveredActor?.GetType().Name ?? "rien");
+
+    /// <summary>
+    /// Maisons que le serveur de jeu connaît : <c>World</c> de StarLoco ne crée une maison que pour une ligne de la table statique
+    /// <c>houses</c> (porte et intérieur), dans la base des comptes ; les lignes de la base du jeu (propriétaire, prix) n'en créent pas.
+    /// Sans maison, les compétences de porte (84, 97) et <c>hQ</c> restent sans réponse : la mise à la porte ne se joue pas.
+    /// </summary>
+    private static string KickOffAvailability(MySql.Data.MySqlClient.MySqlConnection db, string schema)
+    {
+        long houses;
+        try { houses = Convert.ToInt64(Scalar(db, "SELECT COUNT(*) FROM " + schema + ".houses"), CultureInfo.InvariantCulture); }
+        catch (Exception error) { return "« " + MapActionTexts.KickOff + " » non joué : table statique houses illisible (" + error.Message + ")"; }
+        if (houses == 0)
+            return "« " + MapActionTexts.KickOff + " » (hQ) non joué : la table statique houses du serveur est vide, StarLoco n'a aucune maison (ni hP, ni porte, ni propriétaire)";
+        return "« " + MapActionTexts.KickOff + " » (hQ) non joué : " + houses + " maison(s) sur ce serveur, mais aucun personnage de test n'en possède et un achat resterait dans la mémoire du Game jusqu'à son redémarrage";
     }
 }
