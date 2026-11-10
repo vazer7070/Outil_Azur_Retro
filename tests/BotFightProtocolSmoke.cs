@@ -321,11 +321,19 @@ internal static class BotFightProtocolSmoke
         Check(LangData.Load(lang) == 5, "Synthetic X10 texts not loaded: " + string.Join(" / ", LangData.LoadWarnings));
         try
         {
-            // GA;112 (dommages, c = 16) : deux lancers de même durée fusionnent ; le journal suit Effect.description.
+            // GA;112 (dommages, c = 16) : deux lancers de même durée fusionnent ; le journal suit Effect.description (durée annoncée).
+            // Posé pendant le tour de sa cible, l'effet garde un tour de plus, comme Fighter.addBuff de StarLoco (canPlay ? durée + 1).
             await Feed(account, "GA;112;42;42,5,3");
             Check(LastJournal(fight) == "Synthetic : +5 dommages de test (3 tours de test).", "GA;112 journal: " + LastJournal(fight));
             await Feed(account, "GA;112;42;42,2,3");
-            Check(fight.GetModerator(42, Fights.DamagesCharacteristic) == 7 && fight.GetEffects(42).Count == 1, "GA;112 moderators not summed");
+            Check(fight.GetModerator(42, Fights.DamagesCharacteristic) == 7 && fight.GetEffects(42).Count == 1 && fight.GetEffects(42)[0].RemainingTurns == 4,
+                "GA;112 moderators not summed or duration of a buff posed during the target's turn");
+            // Sur un autre combattant (ce n'est pas son tour), la durée annoncée est gardée telle quelle.
+            await Feed(account, "GA;116;42;-7,1,1");
+            FightEffect foreign = fight.GetEffects(-7).Single();
+            Check(foreign.RemainingTurns == 1 && foreign.RemainingText(true) == "dernier tour de test" && foreign.RemainingText(false) == "1 tour de test"
+                && fight.GetModerator(-7, 19) == -1, "GA;116 on a fighter who is not playing: " + foreign.RemainingTurns);
+            await Feed(account, "GA;132;42;-7");
             // GA;117 (+ portée) et GA;116 (- portée, opérateur « - ») : la somme signée sert à la visée.
             await Feed(account, "GA;117;42;42,2,2"); await Feed(account, "GA;116;-7;42,1,1");
             Check(LastJournal(fight) == "Synthetic : -1 portée de test (1 tour de test).", "GA;116 journal: " + LastJournal(fight));
@@ -338,8 +346,8 @@ internal static class BotFightProtocolSmoke
 
             // Textes d'un effet : durée (dernier tour, infini dès 63 tours), sort d'origine, effet sans texte.
             FightEffect range = fight.GetEffects(42).Single(effect => effect.EffectId == 116);
-            Check(range.Characteristic == 19 && range.Operator == "-" && range.SignedValue == -1 && range.RemainingText(true) == "dernier tour de test"
-                && range.RemainingText(false) == "1 tour de test" && range.DescribeValue() == "-1 portée de test" && range.SpellName == "", "Effect texts");
+            Check(range.Characteristic == 19 && range.Operator == "-" && range.SignedValue == -1 && range.RemainingTurns == 2 && range.RemainingText(true) == "2 tours de test"
+                && range.DescribeValue() == "-1 portée de test" && range.SpellName == "", "Effect texts");
             await Feed(account, "GA;138;42;-7,1,63"); await Feed(account, "GA;138;42;-7,1,-1");
             FightEffect endless = fight.GetEffects(-7).Single();
             Check(endless.IsInfinite && endless.RemainingTurns == -1 && endless.Param1 == 2 && endless.Describe() == "+2 % de test (Infini de test)",
@@ -403,8 +411,12 @@ internal static class BotFightProtocolSmoke
             Check(fight.Fighters.Where(pair => pair.Value.IsSummoned).Select(pair => pair.Key).OrderBy(id => id).SequenceEqual(new[] { -10, -9, -8 }),
                 "Malformed summon applied: " + string.Join(",", fight.Fighters.Where(pair => pair.Value.IsSummoned).Select(pair => pair.Key)));
 
-            // Fin des effets : au GTS qui suit le tour du porteur ; les bonus disparaissent avec eux.
+            // Fin des effets : au GTS qui suit le tour du porteur ; les bonus disparaissent avec eux. Posés pendant le tour de 42,
+            // GA;116 (1 tour annoncé) dure encore son tour suivant et GA;117 (2 tours) les deux suivants, comme le buff de StarLoco.
             await Feed(account, "GTF42"); await Feed(account, "GTS-7|30000");
+            Check(fight.GetModerator(42, 19) == 1 && fight.GetEffects(42).Single(effect => effect.EffectId == 116).RemainingText(true) == "dernier tour de test"
+                && fight.GetEffects(42).Single(effect => effect.EffectId == 117).RemainingTurns == 2, "Moderators after the turn they were posed in");
+            await Feed(account, "GTF-7"); await Feed(account, "GTS42|30000"); await Feed(account, "GTF42"); await Feed(account, "GTS-7|30000");
             Check(fight.GetModerator(42, 19) == 2 && fight.GetEffects(42).All(effect => effect.EffectId != 116)
                 && fight.GetEffects(42).Single(effect => effect.EffectId == 117).RemainingText(true) == "dernier tour de test", "Expired moderator kept");
             await Feed(account, "GTF-7"); await Feed(account, "GTS42|30000"); await Feed(account, "GTF42"); await Feed(account, "GTS-7|30000");
@@ -581,10 +593,10 @@ internal static class BotFightProtocolSmoke
                     await Feed(account, "GA;108;42;-7,10"); Check(fight.Fighters[-7].Life == 55, "GA;108 heal");
                     await Feed(account, "GA;100;42;-7,0"); Check(fight.Fighters[-7].Life == 55 && LastJournal(fight).Contains("aucun PV"), "GA;100 without change");
 
-                    // Characteristic buffs, AP/MP.
+                    // Characteristic buffs, AP/MP. Posed during the target's own turn: one more turn than announced, like StarLoco's Fighter.addBuff (lot X10).
                     await Feed(account, "GA;117;42;42,2,3"); await Feed(account, "GA;117;42;42,2");
                     FightEffect buff = fight.GetEffects(42).Single();
-                    Check(buff.EffectId == 117 && buff.Source == FightEffectSource.GameAction && buff.Param1 == 2 && buff.RemainingTurns == 3 && buff.CasterId == "42",
+                    Check(buff.EffectId == 117 && buff.Source == FightEffectSource.GameAction && buff.Param1 == 2 && buff.RemainingTurns == 4 && buff.CasterId == "42",
                         "Characteristic GA buff");
                     await Feed(account, "GA;116;42;-7,-1,-1"); Check(fight.GetEffects(-7).Single().RemainingTurns == -1, "Infinite GA buff");
                     await Feed(account, "GA;101;42;-7,-2,1"); Check(fight.Fighters[-7].ActionPoints == 2 && LastJournal(fight).Contains("perd 2 PA"), "GA;101 AP loss");

@@ -947,6 +947,18 @@ namespace Tool_BotProtocol.Game.Combats
             }
             Changed();
         }
+        /// <summary>
+        /// Effet annoncé par <c>GA</c> (caractéristique temporaire, apparence). StarLoco garde un tour de plus quand la cible est le
+        /// combattant dont c'est le tour (<c>Fighter.addBuff</c> : <c>canPlay ? durée + 1 : durée</c>) alors que le paquet porte la
+        /// durée ; le client ne rattrape ce tour que pour <c>GIE</c> (<c>Game.onEffect</c>), pas pour <c>CharacteristicsManager</c>.
+        /// Le bot suit le serveur : même règle que <see cref="ApplyEffectPacket"/>, pour que les bonus finissent avec le buff réel.
+        /// À appeler sous <c>sync</c>.
+        /// </summary>
+        internal void AddGameActionEffect(FightEffect effect)
+        {
+            if (effect.TargetId == actor && effect.RemainingTurns >= 0) effect.RemainingTurns++;
+            AddEffect(effect);
+        }
         private void AddEffect(FightEffect effect)
         {
             FightEffect same = effects.FirstOrDefault(existing => existing.Source == effect.Source && existing.TargetId == effect.TargetId

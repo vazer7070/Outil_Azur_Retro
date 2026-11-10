@@ -392,9 +392,9 @@ namespace Tool_BotProtocol.Game.Combats
             Fights fight = context.Fight;
             var effect = new FightEffect(FightEffectSource.GameAction, target, context.ActionId, value, null, null, string.Empty, turns, 0,
                 context.ActorId.ToString(CultureInfo.InvariantCulture));
-            lock (fight.sync) { if (!fight.InFight) return; fight.AddEffect(effect); }
-            // Journal du client : « <b>nom</b> : » + Effect.description (motif de effects.xml, puis la durée entre parenthèses).
+            // Journal du client : « <b>nom</b> : » + Effect.description (motif de effects.xml, puis la durée annoncée entre parenthèses).
             string text = effect.Describe();
+            lock (fight.sync) { if (!fight.InFight) return; fight.AddGameActionEffect(effect); }
             if (text.Length == 0) text = "effet " + context.ActionId.ToString(CultureInfo.InvariantCulture);
             fight.Report(context.ActionId, context.ActorId, target, fight.NameOf(target) + " : " + text + (text.EndsWith(".", StringComparison.Ordinal) ? string.Empty : "."));
         }
@@ -409,7 +409,7 @@ namespace Tool_BotProtocol.Game.Combats
             Fights fight = context.Fight;
             var effect = new FightEffect(FightEffectSource.GameAction, target, 149, original, replacement, null, string.Empty, turns, 0,
                 context.ActorId.ToString(CultureInfo.InvariantCulture));
-            lock (fight.sync) { if (!fight.InFight) return; fight.AddEffect(effect); }
+            lock (fight.sync) { if (!fight.InFight) return; fight.AddGameActionEffect(effect); }
             fight.Report(149, context.ActorId, target, fight.NameOf(target) + " change d’apparence.");
         }
 
