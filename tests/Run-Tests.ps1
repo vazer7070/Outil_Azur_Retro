@@ -148,6 +148,9 @@ try {
     # Lot X14 (gh/gf des onglets Maisons et Enclos de la guilde, colonne du groupe UI_Party, Entrée → zone de saisie du chat, Échap → carte) :
     # couvert par BotGuildSmoke, BotChatUiSmoke, BotPartySmoke et le scénario x14 de BotStarLocoLiveSmoke (guilde créée au temple, groupe de
     # deux comptes inventés) ; AZUR_STARLOCO_SCENARIOS=x14 ne joue que celui-là après la connexion.
+    # Lot X37 (liste noire unique et onglet Ignorés, menu d'un joueur avec hQ, équipes Gt au-dessus des épées, échelle des surtêtes, noms
+    # des percepteurs, emblèmes et onglet Enclos) : couvert par BotFriendsSmoke, BotMapActionsSmoke, BotGuildSmoke, BotActorRenderSmoke et le
+    # scénario x37 de BotStarLocoLiveSmoke (duel vu par B, joueur ignoré puis repris) ; AZUR_STARLOCO_SCENARIOS=x37 ne joue que celui-là après la connexion.
 
     if ($Integration) {
         $azurMysqld = Join-Path $MySqlBin 'mysqld.exe'

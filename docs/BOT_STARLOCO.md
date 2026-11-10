@@ -326,7 +326,7 @@ Pendant cet export, `swfsvg` a été corrigé : la matrice d’un remplissage bi
 - **Bulles** : messages du canal par défaut seulement, hors combat commencé ; fond `#FFFFCE`, bord `#4B4B4B`, texte sur 150 px, pointe 50 px au-dessus du pied, bulle retournée près des bords de la vue ; durée de 4 000 ms plus 50 ms par caractère. `*texte*` devient « *Texte* », `!THINK!` un nuage de pensée. Option `ChatEffects` (vraie par défaut). Smileys (`cS`) 3 s au-dessus de la tête ; émotes (`eUK`) en icône, gardée tant que l’acteur reste assis (1, 19, 20), 3 s sinon, retirée dès qu’il marche.
 - **Aperçu du chemin** : au survol d’une cellule hors combat, `Mouvement.PreviewPath` est calculé sur le pool de fils (seul le dernier survol compte) et le chemin est teinté en `#FF6600` (`CELL_PATH_OVER_COLOR`, que le client emploie en combat ; l’aperçu en combat reste au lot du combat).
 
-Écarts et limites : ni accessoires (la recoloration par les couleurs du `GM` est venue avec le lot AN6 ; ailes d’alignement, auras, bandes d’émote et icône de sac des marchands avec le lot AN8, coups et morts avec le lot AN2) ; la couleur d’alignement d’un PNJ dépend de sa sous-zone, que le bot ne reçoit pas (`#FFFF99`) ; les membres des équipes d’un combat ne sont pas suivis (surtête générique du combat). La touche du raccourci `SHOWMONSTERSTOOLTIP` n’est pas reliée à l’interface (propriété `ShowMonstersTooltip` de `MapControl`) ; les options `ViewAllMonsterInGroup` et `ChatEffects` sont appliquées à la carte par le lot C3. Surtêtes et bulles gardent leur taille en pixels quel que soit le zoom ; leurs marges reprennent les valeurs du client et restent à comparer à l’écran. Sous Mono, libgdiplus ignore la transformation de la vue avec `DrawImage(PointF[]…)` et inverse le sens des ellipses d’un chemin : le sprite est posé avec un rectangle dans un repère mis à l’échelle et le nuage de pensée est une union de régions. Le code mort de l’ancienne vue est retiré (infobulle Syncfusion `CustomToolTip`, `PicturesManager`, dessin par cellule) ; `UserMapCell` reste, réduit à la géométrie d’une cellule, car le panneau de la carte et les tests l’utilisent.
+Écarts et limites : ni accessoires (la recoloration par les couleurs du `GM` est venue avec le lot AN6 ; ailes d’alignement, auras, bandes d’émote et icône de sac des marchands avec le lot AN8, coups et morts avec le lot AN2) ; la couleur d’alignement d’un PNJ dépend de sa sous-zone, que le bot ne reçoit pas (`#FFFF99`) ; les membres des équipes d’un combat ne sont pas suivis (surtête générique du combat). La touche du raccourci `SHOWMONSTERSTOOLTIP` n’est pas reliée à l’interface (propriété `ShowMonstersTooltip` de `MapControl`) ; les options `ViewAllMonsterInGroup` et `ChatEffects` sont appliquées à la carte par le lot C3. Surtêtes et bulles gardent leur taille en pixels quel que soit le zoom ; leurs marges reprennent les valeurs du client et restent à comparer à l’écran. Sous Mono, libgdiplus ignore la transformation de la vue avec `DrawImage(PointF[]…)` et inverse le sens des ellipses d’un chemin : le sprite est posé avec un rectangle dans un repère mis à l’échelle et le nuage de pensée est une union de régions. Le code mort de l’ancienne vue est retiré (infobulle Syncfusion `CustomToolTip`, `PicturesManager`, dessin par cellule) ; `UserMapCell` reste, réduit à la géométrie d’une cellule, car le panneau de la carte et les tests l’utilisent. Lot X37 : la couleur d’un PNJ suit l’alignement de sa sous-zone (`al`, `am`), les épées gardent les combattants annoncés par `Gt` et les surtêtes grandissent avec la carte au-delà de 100 % (section « Ignorés, menu d’un joueur, équipes des combats, percepteurs et emblèmes »).
 
 `BotActorRenderSmoke` vérifie ce rendu sous Mono avec des PNG et une carte synthétiques et une horloge injectée ; le rendu reste à comparer au client sur un vrai StarLoco.
 
@@ -1333,3 +1333,60 @@ Passage réel du 22 octobre 2026 (StarLoco local, scénario x14 de `BotStarLocoL
   - Le départ de l'autre donne `PV` aux deux : boussole effacée, colonne cachée.
 
 Comptes, personnages, Guildalogemme et guilde ont été supprimés ensuite ; la base a été relue vide.
+
+## Ignorés, menu d'un joueur, équipes des combats, percepteurs et emblèmes (lot X37)
+
+Ce lot reprend du client 1.34 la liste noire de la session (`ChatManager._aBlacklist`), les entrées du menu d'un joueur qui en dépendent (`getPlayerPopupMenu`), les équipes écrites au-dessus des épées d'un combat (`Game.onTeam`), l'échelle des surtêtes (`OverHeadHandler.addOverHeadItem`), les noms des percepteurs (`getFullNameText`) et trois emplois de l'emblème d'une guilde. Les seuls paquets nouveaux sont `Gt` (lu) et `hQ<joueur>` (envoyé par le menu).
+
+- **Liste noire unique** (`Tool_BotProtocol/Game/Social/Blacklist.cs`, `Interactions.Blacklist`).
+  - Le client n'a qu'une liste, locale : rien n'est envoyé au serveur. Le bot avait trois listes séparées (défis, groupe, échange) ; elles lisent maintenant la même.
+  - Un joueur ignoré voit ses défis (`GA;900` → `GA902<lui>` d'office), ses invitations de groupe (`PIK`) et de guilde (`gJr`) et ses demandes d'échange (`ERK`) refusés ; ses messages ne sont ni affichés ni gardés ; un message privé vers lui est refusé sur place (`CANT_WISP_BLACKLISTED`).
+  - Les noms se comparent sans la casse ; son propre personnage n'y entre jamais.
+  - **Durée.** Le client crée la liste à son lancement et ne la vide jamais. Le bot la garde tant que le compte reste ouvert : `Interactions.Clear()` (changement de personnage, reconnexion) ne la vide pas.
+  - Chaque ajout par un menu ou une boîte écrit `TEMPORARY_BLACKLISTED` dans le chat, même pour un joueur déjà ignoré ; chaque retrait écrit `TEMPORARY_NOMORE_BLACKLISTED`.
+- **Onglet « Ignorés » du volet Amis** (`FriendsPanel`, `updateIgnoreList` du client).
+  - Il n'envoie aucun paquet (les onglets Amis et Ennemis envoient `FL` et `iL`).
+  - Une seule liste, colonne « Nom », avec l'illustration de la classe quand le joueur a été ignoré depuis son sprite (`addToBlacklist(nom, gfx)`).
+  - Le champ « Ajouter » ajoute sans message, comme le client ; le retrait passe par `removeToBlacklist`.
+- **État absent ou invisible (m-38).** Le volet Amis affiche une ligne d'état tant que `/away` ou `/invisible` est actif. Le client n'a aucun marqueur de cet état, ni dans la fenêtre ni sur le sprite : cette ligne est propre au bot, et rien n'est dessiné sur la carte.
+- **Menu d'un joueur** (`PlayerMenuProvider`), dans l'ordre du client :
+  - « Ignorer pour la session » en tête ; pour un joueur déjà ignoré, la ligne fixe « (Ignoré(e)) » puis « Ne plus ignorer ce joueur ».
+  - « Mettre à la porte » (`KICKOFF`) quand la carte est l'intérieur d'une maison que le compte possède (`hL+`, `HouseActions.IsAtHome`) : il envoie `hQ<joueur>` (`Houses.kick`). StarLoco (`House.leave`) replace alors le visiteur devant la porte et lui envoie `Im018;<propriétaire>`.
+- **Équipes des combats** (`MapFrame.GetFightTeam`, `GmParser.TryParseTeam`, `Map.ApplyFightTeam`).
+  - `Gt<équipe>|+<id>;<nom>;<niveau>|-<id>…` : StarLoco envoie un combattant par paquet, à tous les joueurs de la carte (`GAME_SEND_ADD_IN_TEAM_PACKET_TO_MAP`).
+  - Le nom se lit comme dans `Game.onTeam` : deux nombres séparés par une virgule sont un percepteur, un nombre seul est un modèle de monstre, le reste est le nom d'un joueur.
+  - Chaque épée garde ses combattants (`FightTeamFlag.Members`). Au survol, la surtête écrit une ligne « nom(niveau) » par combattant, de la couleur de l'alignement de l'équipe ; elle est titrée « Niveau N » pour une équipe de monstres dans les combats de type 2, 3 et 4 seulement, comme le client. Sans `Gt`, rien n'est écrit (`Team.name` vide).
+  - Chaque épée se survole seule : le survol d'une épée ne désigne plus les deux.
+  - Un champ vide ou un signe inconnu est compté et journalisé, sans arrêter la lecture du paquet ; une équipe dont les épées ne sont pas sur la carte est ignorée.
+- **Couleur d'un PNJ** (`AlignmentActions.SubAreaSideOfMap`, `OverheadLayer.Describe`) : `NPC_ALIGNMENT_COLOR` de l'alignement de la sous-zone de la carte, connu par `al` et `am`.
+- **Échelle des surtêtes** (`OverheadLayer.ScaleFor`) : sous 100 %, la surtête garde sa taille à l'écran (le client la grossit de `10000 / zoom`) ; au-delà, elle grandit avec la carte.
+- **Noms des percepteurs** (`names.xml`, `LangData.Names`, `GuildTexts.CollectorName` et `CollectorFullName`) : `NF.f[a] + " " + NF.n[b]`, les deux identifiants en base 36. Le nom complet paraît dans la liste des percepteurs de la guilde, les alertes d'attaque, la surtête du sprite et les équipes des combats.
+- **Emblèmes et enclos (reste de m-36).**
+  - **Création d'une guilde** : `gn` ouvre le volet Guilde sur la création, comme `Guild.onNew` charge `CreateGuild` ; un aperçu de 64 px suit le fond, le motif et leurs couleurs (`ClientAssets.Emblem`, composé hors du fil d'interface).
+  - **Onglet Enclos** : les trois colonnes du client (lieu, objets, montures), triées par taille décroissante ; l'infobulle et la ligne sous la liste nomment les montures de l'enclos sélectionné (`MOUNT_OF`, nom et modèle). Le client n'y propose aucune autre action que la téléportation du lot X14.
+  - **Maison de guilde** : `HouseIndoorPanel` montre l'emblème transmis par `hP` à côté du nom de la maison ; il est caché sans guilde ou si l'emblème est illisible.
+
+Écarts et limites :
+
+- **Percepteur dans `Gt`.** `Fighter.getPacketsName` de StarLoco convertit deux fois les identifiants du nom (`Integer.parseInt(Integer.toString(n), 36)`) : au-delà de 9, le nom annoncé n'est plus celui du percepteur. Le bot lit le champ comme le client (base 36) et écrit « Percepteur » quand le résultat sort des tables.
+- **PNJ hors des trois alignements.** Le client lirait une couleur indéfinie pour une sous-zone sans alignement connu ; le bot garde `#FFFF99`.
+- **Décalages des surtêtes.** Ils restent linéaires au-delà de 100 % ; le client les calcule avec un terme quadratique qui n'est pas repris.
+- **Loupe.** Le client cache les surtêtes pendant que la scène est agrandie par la loupe (`_root._xscale != 100`) ; le bot les garde, sa vue zoomée servant aussi à jouer.
+- **Durée de la liste noire.** Fermer puis rouvrir le compte la vide, comme relancer le client.
+- **« Mettre à la porte » sur StarLoco.** Le serveur local de test n'a aucune maison (table statique `houses` vide, voir le lot X14) : aucune porte ne répond et `hQ` n'a été vérifié que contre le serveur fictif. Sur un serveur qui a des maisons, `House.leave` exige d'être entré par la porte (`inHouse`).
+- **Montures d'enclos, maisons de guilde, percepteurs.** Aucun n'existe sur le serveur local : ces affichages sont vérifiés avec des paquets et des textes synthétiques.
+
+Tests sous Mono, tous réussis :
+
+- `BotFriendsSmoke` : onglet « Ignorés » sans paquet, ajout par le champ, illustration de classe, retrait, ligne d'état absent / invisible.
+- `BotMapActionsSmoke` : menu d'un joueur (« Ignorer pour la session » en tête), liste partagée avec le groupe, la guilde et l'échange, défi refusé d'office (`GA902<joueur>`), « (Ignoré(e)) » et « Ne plus ignorer ce joueur », liste gardée après `Interactions.Clear()` ; « Mettre à la porte » chez soi seulement (`hL+`) → `hQ<joueur>`, entrée retirée après `hL-`.
+- `BotGuildSmoke` : noms des percepteurs avec un `names.xml` synthétique (liste, alertes, sprite), `Gt` (ajout, remplacement, retrait, percepteur, champs illisibles), couleur d'un PNJ par `al` / `am`, colonnes et montures de l'onglet Enclos, aperçu de l'emblème après `gn`, emblème du volet de la maison.
+- `BotActorRenderSmoke` : chaque épée survolée seule, aucune surtête sans `Gt`, texte, titre et couleur des équipes, surtête plus courte après `Gt-`, `ScaleFor`, dessin à l'échelle 2 et vue à 50, 100 et 200 %.
+
+Passage réel du 10 novembre 2026 (StarLoco local, scénario x37 de `BotStarLocoLiveSmoke`, `AZUR_STARLOCO_SCENARIOS=x37`). Un compte inventé C est posé sur la carte de A et de B.
+
+- **Épées.** A défie C. B, resté sur la carte avec sa fenêtre, reçoit `Gc+<combat>;0|<A>;<cellule>;0;-1|<C>;<cellule>;0;-1`, puis `Gt<A>|+<A>;<nom>;1` et `Gt<C>|+<C>;<nom>;1`. Chaque épée garde son combattant ; survolée dans la fenêtre de B, elle écrit « nom(1) » sans titre. Au lancement (`GS`), `Gc-<combat>` retire les épées de la carte et de la fenêtre. C abandonne.
+- **Ignorer puis reprendre.** Dans la fenêtre de A, « Ignorer pour la session » du menu de C n'envoie aucun paquet et écrit la ligne du chat. Le défi de C reçoit `GA902<C>` d'office (C lit `GA;902`), son message privé arrive (`cMKF`) et reste caché, un message privé vers lui est refusé sur place. Le menu montre alors « (Ignoré(e)) » et « Ne plus ignorer ce joueur » : après ce clic, toujours sans paquet, le message privé de C est affiché et son défi attend la réponse de A.
+- **Mise à la porte.** Non jouée : le scénario compte les lignes de la table statique `houses` (zéro) et l'écrit dans son résultat.
+
+Compte et personnage ont été supprimés ensuite.

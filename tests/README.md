@@ -216,3 +216,20 @@ Ils passent sous Mono.
 - comptes, personnages, objet et guilde sont supprimés à la fin.
 
 La téléportation elle-même n'y est pas rejouée : le StarLoco de test n'a ni maison ni enclos dans sa base. `AZUR_STARLOCO_SCENARIOS=x14` ne joue que celui-là après la connexion.
+
+Lot X37 : quatre tests existants vérifient en plus, sur le serveur fictif et avec des textes synthétiques d'un dossier temporaire :
+
+- `BotFriendsSmoke` : onglet « Ignorés » du volet Amis (aucun paquet, ajout par le champ, illustration de classe, retrait) et ligne d'état absent / invisible ;
+- `BotMapActionsSmoke` : « Ignorer pour la session » en tête du menu d'un joueur, liste noire partagée avec le groupe, la guilde et l'échange, défi refusé d'office (`GA902<joueur>`), « (Ignoré(e)) » et « Ne plus ignorer ce joueur », liste gardée après `Interactions.Clear()` ; « Mettre à la porte » chez soi seulement (`hL+`) → `hQ<joueur>` ;
+- `BotGuildSmoke` : noms des percepteurs lus dans un `names.xml` synthétique (liste, alertes, sprite), `Gt` (ajout, remplacement, retrait, percepteur, champs illisibles), couleur d'un PNJ selon `al` / `am`, colonnes et montures de l'onglet Enclos, aperçu de l'emblème après `gn`, emblème du volet de la maison ;
+- `BotActorRenderSmoke` : chaque épée survolée seule, aucune surtête sans `Gt`, texte, titre et couleur des équipes, `ScaleFor`, dessin à l'échelle 2, vue à 50, 100 et 200 %.
+
+Ils passent sous Mono.
+
+`BotStarLocoLiveSmoke` ajoute x37, avec un personnage inventé posé sur la carte de A et de B :
+
+- A le défie : B, resté sur la carte avec sa fenêtre, reçoit `Gc+` puis un `Gt` par équipe ; chaque épée survolée écrit « nom(niveau) » ; `Gc-` les retire au lancement ;
+- dans la fenêtre de A, « Ignorer pour la session » n'envoie rien ; le défi du joueur reçoit `GA902` d'office, son message privé (`cMKF`) reste caché, un message privé vers lui est refusé sur place ; « Ne plus ignorer ce joueur » lui rend ses messages et ses défis ;
+- compte et personnage sont supprimés à la fin.
+
+« Mettre à la porte » n'y est pas rejoué : le StarLoco de test n'a aucune maison (le scénario compte les lignes de la table statique `houses` et l'écrit dans son résultat). `AZUR_STARLOCO_SCENARIOS=x37` ne joue que celui-là après la connexion.

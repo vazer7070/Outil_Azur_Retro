@@ -55,7 +55,14 @@ python3 tools/client-analysis/lang2xml.py "<pack Lang>/dofus/lang/swf" Outil_Azu
     --familles spells --avm1dump <dossier de compilation>/avm1dump/target/release/avm1dump
 ```
 
-Taille totale : 11,0 Mo (29 fichiers). Le projet copie `*.xml` de ce dossier vers `ressources/Bot/BotLang` à côté de l'exécutable (cible `CopyBotLangAssets` de `Outil_Azur_complet.csproj`) ; `LoadingBotForm` les charge hors du thread de l'interface avec `Tool_BotProtocol.Game.Data.LangData`.
+`names.xml` (`names_fr_110`, 21 Ko, lot X37) porte les deux tables des noms des percepteurs : `NF.f` (151 premiers noms) et `NF.n` (253 seconds noms), que le client assemble dans `getFullNameText` (`NF.f[a] + " " + NF.n[b]`, les deux identifiants écrits en base 36 dans les paquets). `LangData.Names` les lit pour la liste des percepteurs de la guilde, les alertes d'attaque, le sprite de la carte et les équipes des combats (`Gt`). Famille ajoutée à `lang2xml.py` (`FAMILLES["names"]`) et exportée seule :
+
+```sh
+python3 tools/client-analysis/lang2xml.py "<pack Lang>/dofus/lang/swf" Outil_Azur_complet/Resources/Bot/BotLang \
+    --familles names --avm1dump <dossier de compilation>/avm1dump/release/avm1dump
+```
+
+Taille totale : 11,0 Mo (30 fichiers). Le projet copie `*.xml` de ce dossier vers `ressources/Bot/BotLang` à côté de l'exécutable (cible `CopyBotLangAssets` de `Outil_Azur_complet.csproj`) ; `LoadingBotForm` les charge hors du thread de l'interface avec `Tool_BotProtocol.Game.Data.LangData`.
 
 ## Droits
 
