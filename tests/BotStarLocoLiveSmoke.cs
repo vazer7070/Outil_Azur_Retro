@@ -13,8 +13,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Outil_Azur_complet.Bot;
 using Outil_Azur_complet.Bot.Controls;
+using Outil_Azur_complet.Bot.Controls.Fight;
 using Outil_Azur_complet.Bot.Interfaces;
 using Outil_Azur_complet.Bot.Menus;
+using Outil_Azur_complet.Bot.Panels;
 using Outil_Azur_complet.Parser;
 using Tool_BotProtocol.Config;
 using Tool_BotProtocol.Frames.Messages;
@@ -31,6 +33,7 @@ using Tool_BotProtocol.Game.Maps.Interactives;
 using Tool_BotProtocol.Game.Monstres;
 using Tool_BotProtocol.Game.NPC;
 using Tool_BotProtocol.Game.Perso.Spells;
+using Tool_BotProtocol.Game.Perso.Stats;
 using Tool_BotProtocol.Game.Session;
 using Tool_BotProtocol.Game.Social;
 using Tool_BotProtocol.Network.Enums;
@@ -504,6 +507,7 @@ internal static partial class Live
         await Scenario("x33. Flèche Magique contre A : mode tactique au placement sans paquet, cible derrière un mur exclue et refusée, cible visible lancée (GA;300), retour au décor normal (lot X33)", 180, TacticSightAsync).ConfigureAwait(false);
         await Scenario("x9. défis d'un combat contre des monstres : Gd lus et dans la colonne de la fenêtre, « Voir la cible » → Gdi → Gf en drapeau, GdOK / GdKO dans le chat, bonus de challenges du résultat (lot X9)", 600, ChallengeFightsAsync).ConfigureAwait(false);
         await Scenario("x14. temple des guildes : Entrée → focus du chat puis ligne envoyée, Échap → carte ; plot → gn, « Créer » → gCK, onglets Maisons (gIH+) et Enclos (gIF0) sans « Rejoindre », gh / gf refusés sur place, départ gKK ; groupe : colonne, portraits, menu, suivi IC / PF+, PV → boussole effacée (lot X14)", 150, GuildColumnChatAsync).ConfigureAwait(false);
+        await Scenario("x10. bonus et invocation contre A : Guide de Bravoure (GIE112 / GA;112, durée gardée comme le serveur, boost de As), Sac Animé (GA;181, GA;999 … GTL, invoqué groupé dans la ligne de temps, fiche au clic), Accélération (GA;128), PA et PM comparés à GTM à chaque tour (lot X10)", 300, BuffsAndSummonAsync).ConfigureAwait(false);
         // Toujours en dernier : arrête puis redémarre le serveur de jeu (A et B restent déconnectés).
         await Scenario("x3c. serveur de jeu arrêté en pleine partie : boîte de perte de connexion, « Oui » reconnecte A (lot X3)", 360, GameStopAsync).ConfigureAwait(false);
     }
@@ -6341,5 +6345,413 @@ internal static partial class Live
                 }
             }
         }
+    }
+}
+
+// Scénario x10 (lot X10) : sorts de bonus et invocation en défi. Durées des effets (GIE, GA) comparées aux buffs que garde StarLoco
+// (colonne « boost » de As), PA et PM comparés à GTM à chaque tour, invoqué groupé dans la ligne de temps, fiche du combattant.
+internal static partial class Live
+{
+    /// <summary>
+    /// Sorts écrits dans la base pour le personnage inventé (<c>id;niveau;position</c> de <c>players.spells</c>), données de niveau 1
+    /// de <c>spells.xml</c> : Guide de Bravoure (2 PA, <c>GA;112</c> pour 2 tours), Sac Animé (3 PA, <c>GA;181</c> du monstre 237) et
+    /// Accélération (4 PA, <c>GA;128</c> pour 1 tour).
+    /// </summary>
+    private const short BraverySpell = 147, BagSpell = 41, SpeedSpell = 55;
+    private const string BuffSpells = "147;1;b,41;1;c,55;1;d";
+    private const int BagMonster = 237;
+
+    /// <summary>Bonus suivi pendant le combat : valeur et durée annoncées par <c>GA</c>, tour du lanceur où il a été posé.</summary>
+    private sealed class TrackedBuff
+    {
+        public string Name;
+        public int EffectId, Value, Announced, CastTurn;
+        public AsField Field;
+        /// <summary>
+        /// Tours restants après la fin du tour donné du porteur : <c>Fighter.addBuff</c> garde durée + 1 (le porteur joue),
+        /// <c>refreshEndTurnBuff</c> retire un tour à chaque fin de tour du porteur et supprime le buff à zéro.
+        /// </summary>
+        public int RemainingAfter(int turn) => Announced + CastTurn - turn;
+    }
+
+    private sealed class BuffFight
+    {
+        public int Turn, BasePa = -1, BasePm = -1, BagId, PreviousMark;
+        public bool Fumbled, SheetChecked;
+        public TrackedBuff Bravery, Speed;
+        public IEnumerable<TrackedBuff> Buffs => new[] { Bravery, Speed }.Where(buff => buff != null);
+        public bool Done(int turn) => Bravery != null && Speed != null && BagId != 0 && Buffs.All(buff => buff.RemainingAfter(turn) <= 0);
+    }
+
+    /// <summary>PA et PM de chaque combattant vivant du dernier <c>GTM</c> reçu depuis le repère (<c>id;0;PV;PA;PM;cellule;;PV max</c>).</summary>
+    private static Dictionary<int, int[]> TurnPoints(LiveSession s, int mark)
+    {
+        var points = new Dictionary<int, int[]>();
+        string gtm = s.ReceivedSince(mark).LastOrDefault(p => p.StartsWith("GTM|", StringComparison.Ordinal));
+        if (gtm == null) return null;
+        foreach (string entry in gtm.Substring(4).Split('|'))
+        {
+            string[] fields = entry.Split(';');
+            if (fields.Length >= 5 && fields[1] == "0" && int.TryParse(fields[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
+                && int.TryParse(fields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pa)
+                && int.TryParse(fields[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pm)) points[id] = new[] { pa, pm };
+        }
+        return points;
+    }
+
+    /// <summary>Lance un sort par le bot et attend <c>GA;300</c> ; faux sur un échec critique (<c>GA;302</c>), qui finit le tour chez StarLoco.</summary>
+    private static async Task<bool> CastOrFumbleAsync(LiveSession s, short spell, short cell, string name, int mark)
+    {
+        Fights fight = s.Account.Game.Fight;
+        string refusal = fight.GetSpellUnavailableReason(spell, cell);
+        Check(refusal == null, name + " refusé par le bot en " + cell + " : " + refusal);
+        var cast = await fight.CastSpellAsync(spell, cell).ConfigureAwait(false);
+        Check(cast.Sent, name + " non envoyé par le bot : " + cast.Message);
+        string launched = await s.Expect(p => p.StartsWith("GA;300;" + s.Id + ";", StringComparison.Ordinal) || p.StartsWith("GA;302;" + s.Id + ";", StringComparison.Ordinal)
+            || p.StartsWith("GA;0", StringComparison.Ordinal) || p.StartsWith("GAE", StringComparison.Ordinal), "GA;300 (" + name + ")", 10, mark).ConfigureAwait(false);
+        if (launched.StartsWith("GA;302;", StringComparison.Ordinal)) return false;
+        Check(launched.StartsWith("GA;300;", StringComparison.Ordinal), "StarLoco ne lance pas " + name + " en " + cell + " : " + launched);
+        return true;
+    }
+
+    /// <summary>
+    /// Un personnage inventé (Guide de Bravoure, Sac Animé et Accélération écrits dans la base) entre sur la carte de A avec sa fenêtre
+    /// de jeu ; A le défie et passe ses tours. Tour 1 : Guide de Bravoure sur lui-même (<c>GIE112</c> et <c>GA;112</c> annoncent 2 tours,
+    /// le bot en garde 3 comme <c>Fighter.addBuff</c> ; bonus de dommages égal à la colonne « boost » de <c>As</c>, visible dans l'onglet
+    /// avancé de la fiche de caractéristiques), puis Sac Animé (<c>GA;181</c> puis <c>GA;999 … GTL</c> : invoqué marqué, rangé après son
+    /// invocateur, portrait réduit sur le fond des invocations dans les deux fenêtres ; clic sur son portrait → fiche ; fiche et icônes
+    /// d'effets du lanceur). Tour 2 : Accélération (<c>GA;128</c>, <c>GIE128</c>). À chaque début de tour, les PA et PM du bot sont ceux du
+    /// dernier <c>GTM</c> ; à chaque fin de tour, les effets et bonus gardés par le bot sont comparés aux buffs du serveur (<c>As</c>,
+    /// PM de <c>GTM</c>) jusqu'à leur fin. L'abandon ferme la fiche. Compte et personnage supprimés de la base.
+    /// </summary>
+    private static async Task<string> BuffsAndSummonAsync()
+    {
+        RequireMaps();
+        if (!LangData.IsLoaded("spells") || !LangData.IsLoaded("effects"))
+            throw new SkipScenario("textes du client « spells » ou « effects » absents : le bot ne connaît ni le coût des sorts ni la caractéristique des effets");
+        using (MySql.Data.MySqlClient.MySqlConnection db = OpenAccountsDatabase(out string schema))
+        {
+            var created = new List<InventedCharacter>();
+            var evidence = new List<string>();
+            LiveSession s = null;
+            GameClientFullform screen = null;
+            try
+            {
+                Cell place = FreeCellNear(a, 2, 6);
+                Check(place != null, "Aucune cellule libre près de A pour le lanceur");
+                InventedCharacter invented = Invent(db, schema, a.Id, a.MapId, place.CellID, 10000, created);
+                Sql(db, "UPDATE " + schema + ".players SET spells = @spells WHERE id = @id AND account = @account",
+                    "@spells", BuffSpells, "@id", invented.Id, "@account", invented.Guid);
+                s = new LiveSession("E", invented.Login, invented.Password);
+                evidence.Add(await EnterExistingAsync(s, invented.Id, invented.Name, a.MapId, started =>
+                    started.Account.Game.character.Player_Selection += () => OnUi(() => { if (screen == null) { screen = OpenScreen(started); screen.Show(); } })).ConfigureAwait(false));
+                LiveSession se = s;
+                Check(await se.Until(() => new[] { BraverySpell, BagSpell, SpeedSpell }.All(id => se.Account.Game.character.Spells.Values.Any(x => x.ID == id)), 10).ConfigureAwait(false),
+                    "Le bot ne voit pas les trois sorts du lanceur : " + string.Join(",", se.Account.Game.character.Spells.Values.Select(x => x.ID)));
+                Check(await WaitOnUi(() => screen != null && screen.IsHandleCreated && screen.Visible && UserMapOf(screen) != null ? screen : null, 20).ConfigureAwait(false) != null,
+                    "La fenêtre de jeu du lanceur ne s'est pas ouverte");
+                Check(await a.Until(() => a.Map.GetActor(se.Id) != null, 10).ConfigureAwait(false) && await se.Until(() => se.Map.GetActor(a.Id) != null, 10).ConfigureAwait(false),
+                    "A et le lanceur ne se voient pas sur la carte " + a.MapId);
+                // Hors combat : aucune fiche de combattant, aucun objet en position 20 à 27, donc pas de barre des envoûtements.
+                Check(await OnUi(() => !screen.Panels.Get<FighterInfoPanel>().ShowFighter(se.Id) && screen.Buffs != null && !screen.Buffs.Visible && screen.Buffs.Slots.Count == 0).ConfigureAwait(false),
+                    "Fiche de combattant ouverte hors combat, ou barre des envoûtements montrée sans objet en position 20 à 27");
+
+                int markA = a.ReceivedCount, markE = se.ReceivedCount;
+                var challenge = await a.Account.Game.Interactions.MapActions.ChallengeAsync(se.Id).ConfigureAwait(false);
+                Check(challenge.Sent, "Défi refusé par le bot : " + challenge.Message);
+                await se.Expect(p => p.StartsWith("GA;900;" + a.Id + ";", StringComparison.Ordinal), "GA;900 (défi reçu par le lanceur)", 10, markE).ConfigureAwait(false);
+                Check(await se.Until(() => se.Account.Game.Interactions.MapActions.PendingChallenge?.ChallengerId == a.Id, 5).ConfigureAwait(false), "Le lanceur n'a pas de défi en attente");
+                var accept = await se.Account.Game.Interactions.MapActions.AcceptChallengeAsync(a.Id).ConfigureAwait(false);
+                Check(accept.Sent, "Acceptation du défi refusée par le bot : " + accept.Message);
+                await a.Expect("GJK", "GJK (entrée en combat, A)", 15, markA).ConfigureAwait(false);
+                await se.Expect("GJK", "GJK (entrée en combat, lanceur)", 15, markE).ConfigureAwait(false);
+                Fights fa = a.Account.Game.Fight, fe = se.Account.Game.Fight;
+                Check(await a.Until(() => fa.IsPlacement && fe.IsPlacement && Self(a) != null && Self(se) != null && Enemies(se).Any(e => e.Id == a.Id), 10).ConfigureAwait(false),
+                    "Placement incomplet : " + string.Join(", ", fe.Fighters.Values.Select(f => f.Name + " équipe " + f.Team)));
+                await ReadyAsync(se, markE).ConfigureAwait(false);
+                await ReadyAsync(a, markA).ConfigureAwait(false);
+                await a.Expect("GS", "GS (début du combat)", 30, markA).ConfigureAwait(false);
+
+                var state = new BuffFight { PreviousMark = markE };
+                bool done = false;
+                DateTime until = DateTime.UtcNow.AddSeconds(200);
+                while (!done && DateTime.UtcNow < until && fe.IsInFight)
+                {
+                    int actor = await WaitForTurnOf(new[] { a, se }, 60).ConfigureAwait(false);
+                    if (actor == a.Id)
+                    {
+                        int mark = a.ReceivedCount;
+                        var passed = await fa.PassTurnAsync().ConfigureAwait(false);
+                        Check(passed.Sent, "Fin de tour de A refusée par le bot : " + passed.Message);
+                        await a.Expect("GTF" + a.Id, "GTF (fin du tour de A)", 10, mark).ConfigureAwait(false);
+                        await a.Until(() => !fa.IsMyTurn, 5).ConfigureAwait(false);
+                    }
+                    else if (actor == se.Id)
+                    {
+                        int turnMark = se.ReceivedCount;
+                        await BuffTurnAsync(se, screen, state, evidence).ConfigureAwait(false);
+                        if (fe.IsMyTurn)
+                        {
+                            Check(await se.Until(() => !fe.IsActionPending, 10).ConfigureAwait(false), "Le lanceur attend encore la fin d'une action avant de passer");
+                            var passed = await fe.PassTurnAsync().ConfigureAwait(false);
+                            Check(passed.Sent, "Fin de tour du lanceur refusée par le bot : " + passed.Message);
+                        }
+                        await se.Expect("GTF" + se.Id, "GTF (fin du tour du lanceur)", 15, turnMark).ConfigureAwait(false);
+                        evidence.Add(await AfterBuffTurnAsync(se, screen, turnMark, state).ConfigureAwait(false));
+                        state.PreviousMark = turnMark;
+                        done = state.Done(state.Turn);
+                    }
+                    else break;
+                }
+                Check(done, "Combat incomplet après " + state.Turn + " tour(s) du lanceur : Guide de Bravoure " + (state.Bravery != null ? "posé" : "absent") + ", Sac Animé "
+                    + (state.BagId != 0 ? "invoqué" : "absent") + ", Accélération " + (state.Speed != null ? "posée" : "absente"));
+                // A, témoin du combat, a compté les mêmes durées (GIE et GA reçus par les deux équipes). Le Sac Animé pose de son côté
+                // d'autres effets sur son invocateur (GIE765 de son sort 440) : seuls les deux bonus suivis sont comparés.
+                Func<FightEffect, bool> tracked = e => e.EffectId == 112 || e.EffectId == 128;
+                Check(await a.Until(() => !fa.GetShownEffects(se.Id).Any(tracked) && fa.GetModerator(se.Id, Fights.DamagesCharacteristic) == 0, 5).ConfigureAwait(false),
+                    "A garde des effets du lanceur après leur fin : " + string.Join(",", fa.GetShownEffects(se.Id).Select(e => e.EffectId + "×" + e.RemainingTurns)));
+
+                FighterInfoPanel card = await OnUi(() => screen.Panels.Get<FighterInfoPanel>()).ConfigureAwait(false);
+                await OnUi(() => screen.Timeline.ClickFighter(se.Id)).ConfigureAwait(false);
+                Check(await WaitOnUi(() => screen.Panels.IsOpen(card) && card.FighterId == se.Id && !card.Effects.Any(tracked) ? "à jour" : null, 10).ConfigureAwait(false) != null,
+                    "La fiche du lanceur montre encore ses bonus après leur fin");
+                string others = await OnUi(() => string.Join(", ", card.Effects.Select(e => FighterEffectList.DescriptionText(e)))).ConfigureAwait(false);
+                evidence.Add("fiche du lanceur après la fin des deux bonus : " + (others.Length == 0 ? "aucun effet" : "seulement « " + others + " » (posé par le Sac Animé)"));
+                int endA = a.ReceivedCount, endE = se.ReceivedCount;
+                var giveUp = await fe.GiveUpAsync().ConfigureAwait(false);
+                Check(giveUp.Sent, "Abandon refusé par le bot : " + giveUp.Message);
+                await a.Expect("GE", "GE (fin du combat, A)", 20, endA).ConfigureAwait(false);
+                await se.Expect(p => p.StartsWith("GE", StringComparison.Ordinal) || p.StartsWith("GV", StringComparison.Ordinal), "GE ou GV (fin du combat, lanceur)", 20, endE).ConfigureAwait(false);
+                await WaitBackOnMap(a).ConfigureAwait(false); await WaitBackOnMap(se).ConfigureAwait(false);
+                Check(await WaitOnUi(() => !screen.Panels.IsOpen(card) && card.FighterId == 0 && !screen.Timeline.Visible && screen.Map.EffectsFighterId == null ? "fermée" : null, 10).ConfigureAwait(false) != null,
+                    "La fiche du combattant ou la ligne de temps survit à la fin du combat dans la fenêtre du lanceur");
+                evidence.Add("abandon → GE : fiche du combattant fermée, ligne de temps cachée");
+                return string.Join(" ; ", evidence);
+            }
+            finally
+            {
+                if (screen != null) await OnUi(() => { if (!screen.IsDisposed) { screen.Close(); screen.Dispose(); } }).ConfigureAwait(false);
+                await ForgetAsync(db, schema, s == null ? new LiveSession[0] : new[] { s }, created).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tour du lanceur : PA et PM comparés au dernier <c>GTM</c>, puis les sorts encore à lancer selon les PA (Guide de Bravoure,
+    /// Sac Animé, Accélération). Un échec critique finit le tour : le sort est rejoué au tour suivant.
+    /// </summary>
+    private static async Task BuffTurnAsync(LiveSession se, GameClientFullform screen, BuffFight state, List<string> evidence)
+    {
+        Fights fa = a.Account.Game.Fight, fe = se.Account.Game.Fight;
+        state.Turn++; state.Fumbled = false;
+        int turn = state.Turn;
+        CombatFighter self = Self(se);
+        Check(self != null && self.CellId >= 0, "Cellule du lanceur inconnue");
+        Cell own = se.Map.GetCellFromId((short)self.CellId);
+
+        // Début du tour : PA et PM du bot = ceux du dernier GTM (envoyé à la fin du tour précédent), pour chaque combattant vivant.
+        Dictionary<int, int[]> points = TurnPoints(se, state.PreviousMark);
+        if (state.BasePa < 0) { state.BasePa = fe.ActionPoints; state.BasePm = fe.MovementPoints; }
+        bool speedActive = state.Speed != null && state.Speed.RemainingAfter(turn - 1) > 0;
+        int wantedPm = state.BasePm + (speedActive ? state.Speed.Value : 0);
+        if (points != null && points.TryGetValue(se.Id, out int[] own_))
+        {
+            Check(fe.ActionPoints == own_[0] && fe.MovementPoints == own_[1], "Tour " + turn + " : le bot commence avec " + fe.ActionPoints + " PA et " + fe.MovementPoints
+                + " PM, GTM annonce " + own_[0] + " PA et " + own_[1] + " PM");
+            foreach (KeyValuePair<int, int[]> other in points)
+            {
+                CombatFighter fighter;
+                Check(fe.Fighters.TryGetValue(other.Key, out fighter) && fighter.ActionPoints == other.Value[0] && fighter.MovementPoints == other.Value[1],
+                    "Tour " + turn + " : combattant " + other.Key + " à " + (fighter == null ? "?" : fighter.ActionPoints + " PA et " + fighter.MovementPoints + " PM")
+                    + " pour le bot, " + other.Value[0] + " PA et " + other.Value[1] + " PM dans GTM");
+            }
+        }
+        Check(fe.ActionPoints == state.BasePa && fe.MovementPoints == wantedPm, "Tour " + turn + " : " + fe.ActionPoints + " PA et " + fe.MovementPoints + " PM au lieu de "
+            + state.BasePa + " PA et " + wantedPm + " PM (" + (speedActive ? "Accélération encore active" : "aucun bonus de PM") + ")");
+        evidence.Add("tour " + turn + " : " + fe.ActionPoints + " PA et " + fe.MovementPoints + " PM" + (speedActive ? " (dont +" + state.Speed.Value + " d'Accélération)" : "")
+            + (points == null ? "" : " = GTM pour " + points.Count + " combattant(s)"));
+
+        // Guide de Bravoure sur soi : GA;112 et GIE112 annoncent la durée du sort ; le bot garde un tour de plus (la cible joue).
+        if (state.Bravery == null && fe.ActionPoints >= 2)
+        {
+            int mark = se.ReceivedCount;
+            if (!await CastOrFumbleAsync(se, BraverySpell, own.CellID, "le Guide de Bravoure", mark).ConfigureAwait(false))
+            { state.Fumbled = true; evidence.Add("échec critique du Guide de Bravoure au tour " + turn + " : rejoué au tour suivant"); return; }
+            string ga = await se.Expect(p => p.StartsWith("GA;112;" + se.Id + ";" + se.Id + ",", StringComparison.Ordinal), "GA;112 (bonus de dommages du lanceur)", 10, mark).ConfigureAwait(false);
+            string gie = await se.Expect(p => p.StartsWith("GIE112;" + se.Id + ";", StringComparison.Ordinal), "GIE112 (effet affiché)", 10, mark).ConfigureAwait(false);
+            string[] arguments = ga.Split(';')[3].Split(',');
+            int value = int.Parse(arguments[1], CultureInfo.InvariantCulture), announced = int.Parse(arguments[2], CultureInfo.InvariantCulture);
+            string[] fields = gie.Substring(3).Split(';');
+            Check(fields.Length == 8 && fields[2] == arguments[1] && fields[6] == arguments[2] && fields[7] == BraverySpell.ToString(CultureInfo.InvariantCulture) && value > 0 && announced > 0,
+                "GIE112 et GA;112 ne portent pas la même valeur, la même durée ou le sort 147 : " + gie + " / " + ga);
+            state.Bravery = new TrackedBuff { Name = "Guide de Bravoure", EffectId = 112, Value = value, Announced = announced, CastTurn = turn, Field = AsField.Dommages };
+            Check(await se.Until(() => !fe.IsActionPending, 10).ConfigureAwait(false), "Le lanceur attend encore la fin du Guide de Bravoure");
+            FightEffect shown = fe.GetShownEffects(se.Id).FirstOrDefault(e => e.EffectId == 112);
+            FightEffect twin = fe.GetEffects(se.Id).FirstOrDefault(e => e.EffectId == 112 && e.Source == FightEffectSource.GameAction);
+            Check(shown != null && shown.Source == FightEffectSource.EffectPacket && shown.RemainingTurns == announced + 1 && shown.SpellName == LangData.Spell.Name(BraverySpell)
+                && twin != null && twin.RemainingTurns == announced + 1 && fe.GetShownEffects(se.Id).Count(e => e.EffectId == 112) == 1,
+                "Effet 112 du bot : " + (shown == null ? "absent" : shown.Source + " " + shown.RemainingTurns + " tour(s), sort « " + shown.SpellName + " »")
+                + ", jumeau GA " + (twin == null ? "absent" : twin.RemainingTurns + " tour(s)") + " (annoncé " + announced + ")");
+            Check(fe.GetModerator(se.Id, Fights.DamagesCharacteristic) == value && await a.Until(() => fa.GetModerator(se.Id, Fights.DamagesCharacteristic) == value
+                && fa.GetShownEffects(se.Id).Any(e => e.EffectId == 112 && e.RemainingTurns == announced + 1), 5).ConfigureAwait(false),
+                "Bonus de dommages du lanceur : " + fe.GetModerator(se.Id, Fights.DamagesCharacteristic) + " chez lui, " + fa.GetModerator(se.Id, Fights.DamagesCharacteristic) + " chez A, attendu " + value);
+            string name = se.Account.Game.character.Name, described = shown.Describe();
+            Check(await WaitOnUi(() => screen.Chat.View.DisplayedLines.Any(l => l.Filter == ChatFilter.Infos && l.Text.StartsWith(name + " : ", StringComparison.Ordinal)
+                && l.Text.Contains(shown.DescribeValue())) ? "chat" : null, 10).ConfigureAwait(false) != null,
+                "Ligne « " + name + " : " + shown.DescribeValue() + " … » absente du chat du lanceur");
+            evidence.Add(Short(ga, 40) + " et " + Short(gie, 40) + " : « " + described + " » pour le bot (" + (announced + 1) + " tours gardés comme Fighter.addBuff), bonus de dommages +" + value
+                + " chez le lanceur et chez A, ligne dans le chat");
+        }
+
+        // Sac Animé à côté du lanceur : GA;181 (GM de l'invoqué) puis GA;999 … GTL, l'invoqué rangé après son invocateur.
+        if (state.BagId == 0 && state.Bravery != null && fe.ActionPoints >= 3)
+        {
+            var occupied = new HashSet<int>(fe.Fighters.Values.Where(f => !f.IsDead).Select(f => (int)f.CellId));
+            Cell spot = se.Map.MapCells.Where(c => c != null && c.IsWalkable() && !occupied.Contains(c.CellID) && own.GetDistanceBetweenCells(c) == 1
+                && fe.GetSpellUnavailableReason(BagSpell, c.CellID) == null).OrderBy(c => c.CellID).FirstOrDefault();
+            Check(spot != null, "Aucune cellule libre à côté du lanceur pour le Sac Animé");
+            int mark = se.ReceivedCount;
+            if (!await CastOrFumbleAsync(se, BagSpell, spot.CellID, "le Sac Animé", mark).ConfigureAwait(false))
+            { state.Fumbled = true; evidence.Add("échec critique du Sac Animé au tour " + turn + " : rejoué au tour suivant"); return; }
+            string summoned = await se.Expect(p => p.StartsWith("GA;181;" + se.Id + ";", StringComparison.Ordinal), "GA;181 (invocation)", 10, mark).ConfigureAwait(false);
+            string order = await se.Expect(p => p.StartsWith("GA;999;" + se.Id + ";GTL", StringComparison.Ordinal), "GA;999 … GTL (nouvel ordre de jeu)", 10, mark).ConfigureAwait(false);
+            Check(await se.Until(() => !fe.IsActionPending && fe.Fighters.Values.Any(f => f.IsSummoned && f.SummonerId == se.Id && !f.IsDead), 10).ConfigureAwait(false),
+                "Le bot ne marque aucun invoqué après " + Short(summoned, 60));
+            CombatFighter bag = fe.Fighters.Values.First(f => f.IsSummoned && f.SummonerId == se.Id && !f.IsDead);
+            state.BagId = bag.Id;
+            int[] turnOrder = fe.TurnOrder.ToArray();
+            int at = Array.IndexOf(turnOrder, se.Id);
+            Check(bag.TemplateId == BagMonster && bag.CellId == spot.CellID && bag.Team == Self(se).Team && bag.Id < 0, "Invoqué inattendu : modèle " + bag.TemplateId + ", cellule " + bag.CellId
+                + " (visée " + spot.CellID + "), équipe " + bag.Team);
+            Check(at >= 0 && at + 1 < turnOrder.Length && turnOrder[at + 1] == bag.Id, "L'invoqué n'est pas rangé après son invocateur : " + string.Join(",", turnOrder) + " (" + order + ")");
+            Check(await a.Until(() => fa.IsFighterSummoned(bag.Id) && fa.Fighters[bag.Id].SummonerId == se.Id && fa.TurnOrder.SequenceEqual(turnOrder), 5).ConfigureAwait(false),
+                "A ne voit pas l'invoqué de l'adversaire comme tel");
+            // Ligne de temps des deux fenêtres : portrait à 80 % (24 x 28) sur le fond des invocations, qui part du portrait de l'invocateur.
+            Func<GameClientFullform, string> grouped = form =>
+            {
+                TimelineControl line = form.Timeline;
+                TimelineEntry portrait = line.Entries.FirstOrDefault(entry => entry.FighterId == bag.Id), summoner = line.Entries.FirstOrDefault(entry => entry.FighterId == se.Id);
+                return portrait != null && summoner != null && portrait.IsSummoned && portrait.SummonerId == se.Id && portrait.Bounds.Size == new Size(24, 28)
+                    && portrait.Bounds.X - summoner.Bounds.X == TimelineControl.ItemWidth && line.SummonedBackgrounds.Count == 1
+                    && line.SummonedBackgrounds[0].X == summoner.Bounds.X && line.SummonedBackgrounds[0].Right == portrait.Bounds.Right + 1 ? line.Describe(portrait) : null;
+            };
+            string tip = await WaitOnUi(() => grouped(screen), 10).ConfigureAwait(false);
+            Check(tip != null && await WaitOnUi(() => grouped(window), 10).ConfigureAwait(false) != null,
+                "L'invoqué n'est pas groupé derrière son invocateur dans la ligne de temps (fenêtre du lanceur : " + (tip ?? "non") + ")");
+            await Capture("27-reel-x10-invoque", screen).ConfigureAwait(false);
+
+            // Clic sur le portrait de l'invoqué : sa fiche (titre, invocateur) ; puis celle du lanceur, avec le bonus et son icône.
+            FighterInfoPanel card = await OnUi(() => { screen.Timeline.ClickFighter(bag.Id); return screen.Panels.Get<FighterInfoPanel>(); }).ConfigureAwait(false);
+            Check(await WaitOnUi(() => screen.Panels.Current == card && card.FighterId == bag.Id ? card : null, 10).ConfigureAwait(false) != null, "Le clic sur le portrait de l'invoqué n'ouvre pas sa fiche");
+            string bagTitle = await OnUi(() => card.Title).ConfigureAwait(false), bagSummary = await OnUi(() => card.SummaryText).ConfigureAwait(false);
+            string bagResistances = await OnUi(() => card.ResistancesText).ConfigureAwait(false);
+            Check(bagTitle.Contains(bag.Name) && (bag.Level < 0 || bagTitle.EndsWith(bag.Level.ToString(CultureInfo.InvariantCulture) + ")", StringComparison.Ordinal))
+                && bagSummary.Contains("(" + se.Account.Game.character.Name + ")") && bagSummary.Contains(" PA") && bagSummary.Contains(" PM"),
+                "Fiche de l'invoqué : « " + bagTitle + " », « " + bagSummary + " »");
+            await OnUi(() => screen.Timeline.ClickFighter(se.Id)).ConfigureAwait(false);
+            Check(await WaitOnUi(() => card.FighterId == se.Id && card.Effects.Count(e => e.EffectId == 112) == 1 && card.EffectList.IconsResolved ? card : null, 10).ConfigureAwait(false) != null,
+                "La fiche du lanceur ne montre pas une seule fois son effet 112 : " + await OnUi(() => string.Join(",", card.Effects.Select(e => e.Source + ":" + e.EffectId))).ConfigureAwait(false));
+            FightEffect listed = await OnUi(() => card.Effects.First(e => e.EffectId == 112)).ConfigureAwait(false);
+            string spellText = FighterEffectList.SpellText(listed), turnsText = FighterEffectList.TurnsText(listed), descriptionText = FighterEffectList.DescriptionText(listed);
+            // Pendant le tour t, il reste au bonus ce qu'il gardait à la fin du tour t - 1 (durée + 1 au tour où il est posé).
+            int left = state.Bravery.RemainingAfter(turn - 1);
+            Check(spellText == LangData.Spell.Name(BraverySpell) && turnsText.StartsWith(left.ToString(CultureInfo.InvariantCulture) + " ", StringComparison.Ordinal)
+                && descriptionText.EndsWith("(" + turnsText + ")", StringComparison.Ordinal), "Ligne d'effet de la fiche : « " + spellText + " », « " + turnsText + " », « " + descriptionText + " » (attendu " + left + " tours)");
+            // Survol du portrait du lanceur : la carte montre les icônes de ses effets au-dessus de lui.
+            await OnUi(() =>
+            {
+                TimelineEntry portrait = screen.Timeline.Entries.First(entry => entry.FighterId == se.Id);
+                typeof(Control).GetMethod("OnMouseMove", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(screen.Timeline,
+                    new object[] { new MouseEventArgs(MouseButtons.None, 0, portrait.Bounds.X + portrait.Bounds.Width / 2, portrait.Bounds.Y + portrait.Bounds.Height / 2, 0) });
+            }).ConfigureAwait(false);
+            Check(await WaitOnUi(() => screen.Map.EffectsFighterId == se.Id && screen.Timeline.HoveredEntry?.FighterId == se.Id ? "survol" : null, 5).ConfigureAwait(false) != null,
+                "Le survol du portrait du lanceur ne montre pas ses effets sur la carte");
+            await Capture("27-reel-x10-fiche", screen).ConfigureAwait(false);
+            await OnUi(() => typeof(Control).GetMethod("OnMouseLeave", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(screen.Timeline, new object[] { EventArgs.Empty })).ConfigureAwait(false);
+            Check(await OnUi(() => screen.Map.EffectsFighterId == null).ConfigureAwait(false), "Les icônes d'effets restent après la sortie de la souris");
+            evidence.Add(Short(summoned, 50) + " puis " + Short(order, 50) + " : invoqué " + bag.Id + " (modèle " + bag.TemplateId + (bag.Level >= 0 ? ", niveau " + bag.Level : "")
+                + ") marqué par les deux bots, groupé après son invocateur dans les deux lignes de temps ; fiche « " + bagTitle + " » (" + bagSummary + " ; "
+                + bagResistances.Replace("\n", " / ") + ") ; fiche du lanceur : « " + spellText + " », « " + descriptionText + " », icône composée, survol → effets au-dessus de lui");
+        }
+
+        // Accélération sur soi : GA;128 (PM du tour) et GIE128 ; le bonus dure jusqu'à la fin du tour suivant du lanceur.
+        if (state.Speed == null && state.Bravery != null && state.BagId != 0 && fe.ActionPoints >= 4)
+        {
+            int mark = se.ReceivedCount, pmBefore = fe.MovementPoints;
+            if (!await CastOrFumbleAsync(se, SpeedSpell, own.CellID, "l'Accélération", mark).ConfigureAwait(false))
+            { state.Fumbled = true; evidence.Add("échec critique de l'Accélération au tour " + turn + " : rejouée au tour suivant"); return; }
+            string ga = await se.Expect(p => p.StartsWith("GA;128;" + se.Id + ";" + se.Id + ",", StringComparison.Ordinal), "GA;128 (PM du lanceur)", 10, mark).ConfigureAwait(false);
+            string gie = await se.Expect(p => p.StartsWith("GIE128;" + se.Id + ";", StringComparison.Ordinal), "GIE128 (effet affiché)", 10, mark).ConfigureAwait(false);
+            string[] arguments = ga.Split(';')[3].Split(',');
+            int value = int.Parse(arguments[1], CultureInfo.InvariantCulture), announced = int.Parse(arguments[2], CultureInfo.InvariantCulture);
+            string[] fields = gie.Substring(3).Split(';');
+            Check(fields.Length == 8 && fields[2] == arguments[1] && fields[6] == arguments[2] && fields[7] == SpeedSpell.ToString(CultureInfo.InvariantCulture) && value > 0 && announced > 0,
+                "GIE128 et GA;128 ne portent pas la même valeur, la même durée ou le sort 55 : " + gie + " / " + ga);
+            state.Speed = new TrackedBuff { Name = "Accélération", EffectId = 128, Value = value, Announced = announced, CastTurn = turn, Field = AsField.PM };
+            Check(await se.Until(() => !fe.IsActionPending && fe.MovementPoints == pmBefore + value, 10).ConfigureAwait(false),
+                "PM du lanceur après l'Accélération : " + fe.MovementPoints + " au lieu de " + (pmBefore + value));
+            FightEffect shown = fe.GetShownEffects(se.Id).FirstOrDefault(e => e.EffectId == 128);
+            Check(shown != null && shown.Source == FightEffectSource.EffectPacket && shown.RemainingTurns == announced + 1 && shown.SpellName == LangData.Spell.Name(SpeedSpell),
+                "Effet 128 du bot : " + (shown == null ? "absent" : shown.Source + " " + shown.RemainingTurns + " tour(s), sort « " + shown.SpellName + " »") + " (annoncé " + announced + ")");
+            evidence.Add(Short(ga, 40) + " et " + Short(gie, 40) + " : " + fe.MovementPoints + " PM tout de suite, « " + shown.Describe() + " » pour le bot");
+        }
+    }
+
+    /// <summary>
+    /// Fin d'un tour du lanceur : StarLoco retire un tour à ses buffs (<c>refreshEndTurnBuff</c>), envoie <c>As</c>, <c>GTM</c>, <c>GTR</c>
+    /// puis le <c>GTS</c> du suivant, où le bot retire à son tour un tour à ses effets. Les deux comptes doivent alors coïncider : boost
+    /// de <c>As</c> et PM de <c>GTM</c> côté serveur, effets affichés, bonus de dommages et PM du combattant côté bot.
+    /// </summary>
+    private static async Task<string> AfterBuffTurnAsync(LiveSession se, GameClientFullform screen, int turnMark, BuffFight state)
+    {
+        Fights fe = se.Account.Game.Fight;
+        int turn = state.Turn;
+        string next = await se.Expect(p => p.StartsWith("GTS", StringComparison.Ordinal) && !p.StartsWith("GTS" + se.Id + "|", StringComparison.Ordinal),
+            "GTS du combattant suivant", 20, turnMark).ConfigureAwait(false);
+        Dictionary<int, int[]> points = TurnPoints(se, turnMark);
+        Check(points != null && points.ContainsKey(se.Id), "Aucun GTM avec le lanceur après la fin de son tour " + turn);
+        var notes = new List<string>();
+        foreach (TrackedBuff buff in state.Buffs)
+        {
+            int remaining = buff.RemainingAfter(turn), wanted = remaining > 0 ? buff.Value : 0;
+            // Serveur : colonne « boost » du As envoyé après refreshEndTurnBuff.
+            Check(await se.Until(() => se.Account.Game.character.stats.Get(buff.Field).Boost == wanted, 5).ConfigureAwait(false),
+                "Fin du tour " + turn + " : As donne un boost de " + se.Account.Game.character.stats.Get(buff.Field).Boost + " pour " + buff.Name + ", attendu " + wanted
+                + " (posé au tour " + buff.CastTurn + " pour " + buff.Announced + " tour(s))");
+            // Bot : effet affiché (GIE) et, pour les dommages, jumeau GA et bonus.
+            Func<bool> counted = () =>
+            {
+                FightEffect shown = fe.GetShownEffects(se.Id).FirstOrDefault(e => e.EffectId == buff.EffectId);
+                FightEffect[] all = fe.GetEffects(se.Id).Where(e => e.EffectId == buff.EffectId).ToArray();
+                return remaining > 0 ? shown != null && all.All(e => e.RemainingTurns == remaining) : shown == null && all.Length == 0;
+            };
+            Check(await se.Until(counted, 5).ConfigureAwait(false), "Fin du tour " + turn + " : le bot garde " + string.Join(",", fe.GetEffects(se.Id).Where(e => e.EffectId == buff.EffectId)
+                .Select(e => e.Source + "×" + e.RemainingTurns)) + " pour " + buff.Name + ", le serveur " + Math.Max(0, remaining) + " tour(s)");
+            if (buff.EffectId == 112)
+                Check(fe.GetModerator(se.Id, Fights.DamagesCharacteristic) == wanted, "Fin du tour " + turn + " : bonus de dommages du bot " + fe.GetModerator(se.Id, Fights.DamagesCharacteristic) + ", As " + wanted);
+            if (buff.EffectId == 112 && remaining > 0 && !state.SheetChecked)
+            {
+                // Onglet avancé de la fiche de caractéristiques : la colonne Boost de la ligne des dommages porte le buff de combat.
+                StatsPanel sheet = await OnUi(() => { StatsPanel panel = screen.Panels.Get<StatsPanel>(); screen.Panels.Show(panel); panel.ShowTab(StatsPanel.AdvancedTab); panel.RefreshView(); return panel; }).ConfigureAwait(false);
+                string damages = (ExchangeRegistry.Text("FULL_STATS_ID" + ((int)AsField.Dommages).ToString(CultureInfo.InvariantCulture), "Dommages") ?? "Dommages").Trim();
+                string[] row = await WaitOnUi(() => sheet.AdvancedRows.FirstOrDefault(cells => cells.Length == 6 && cells[0] == damages && cells[4] == wanted.ToString(CultureInfo.InvariantCulture)), 10).ConfigureAwait(false);
+                Check(row != null, "Onglet avancé, ligne « " + damages + " » sans boost de " + wanted + " : "
+                    + string.Join(" / ", (await OnUi(() => sheet.AdvancedRows).ConfigureAwait(false)).Where(cells => cells.Length == 6 && cells[0] == damages).Select(cells => string.Join(" | ", cells))));
+                await OnUi(() => { sheet.ShowTab(StatsPanel.MainTab); screen.Panels.Close(sheet); }).ConfigureAwait(false);
+                state.SheetChecked = true;
+                notes.Add("onglet avancé « " + string.Join(" | ", row) + " »");
+            }
+            notes.Add(buff.Name + (remaining > 0 ? " encore " + remaining + " tour(s), boost " + wanted : " fini, boost 0"));
+        }
+        if (state.BasePm >= 0)
+        {
+            int wantedPm = state.BasePm + (state.Speed != null && state.Speed.RemainingAfter(turn) > 0 ? state.Speed.Value : 0);
+            CombatFighter self = Self(se);
+            Check(points[se.Id][0] == state.BasePa && points[se.Id][1] == wantedPm && self.ActionPoints == points[se.Id][0] && self.MovementPoints == points[se.Id][1],
+                "Fin du tour " + turn + " : GTM donne " + points[se.Id][0] + " PA et " + points[se.Id][1] + " PM, le bot " + self.ActionPoints + " PA et " + self.MovementPoints
+                + " PM, attendu " + state.BasePa + " PA et " + wantedPm + " PM");
+            notes.Add("GTM " + points[se.Id][0] + " PA " + points[se.Id][1] + " PM");
+        }
+        return "fin du tour " + turn + " (" + Short(next, 16) + ") : " + (notes.Count == 0 ? "aucun bonus" : string.Join(", ", notes)) + (state.Fumbled ? " (échec critique)" : "") + " — serveur et bot d'accord";
     }
 }

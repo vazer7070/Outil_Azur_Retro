@@ -119,7 +119,8 @@ namespace Outil_Azur_complet.Bot.Panels
         {
             CombatFighter fighter;
             if (!current.Fighters.TryGetValue(fighterId, out fighter)) return false;
-            fighterName = string.IsNullOrEmpty(fighter.Name) ? "Combattant #" + fighterId.ToString(CultureInfo.InvariantCulture) : fighter.Name;
+            // Les noms de monstres des textes du client finissent parfois par une espace (« Sac Animé ») : elle doublerait celle du titre.
+            fighterName = string.IsNullOrWhiteSpace(fighter.Name) ? "Combattant #" + fighterId.ToString(CultureInfo.InvariantCulture) : fighter.Name.Trim();
             fighterLevel = fighter.Level;
             return true;
         }
