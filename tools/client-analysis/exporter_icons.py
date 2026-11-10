@@ -22,6 +22,9 @@ Familles (dossier écrit sous --sortie, voir README.md de ce dossier) :
   WorldMap    clips/maps/<zone>.swf (exports x_y) -> WorldMap/<zone>/<x_y>.png + WorldMap/<zone>/tuiles.tsv
               (exports subarea_<id>)            -> WorldMap/<zone>/sous-zones/<id>.png + sous-zones.tsv
               clips/maps/hints.swf               -> WorldMap/hints/<id>.png ; dungeon.swf -> WorldMap/dungeon.png
+  EffectIcons clips/effectsicons.swf (exports Icon_<c>) -> EffectIcons/<c>.png (icône sans son fond)
+                                                    + EffectIcons/<c>_fond.png (instance `_mcbackground`, à teinter)
+              (exports Icon+, icon-, Icon*)      -> EffectIcons/plus.png, moins.png, fois.png
   UI          modules/core.swf (symboles listés dans SYMBOLES_UI) -> Client/<Symbole>.png
               clips/flag.swf, clips/defaultcc.swf (scènes de SCENES_UI, à une image donnée)
                                                  -> Client/FlagCell.png, Client/DefaultCC.png
@@ -561,6 +564,9 @@ SYMBOLES_UI = [
 ]
 # Symboles de `core.swf` de la famille Challenges (lot X9) : état d'un défi posé sur son icône.
 SYMBOLES_DEFIS = ["ChallengeOK", "ChallengeKO"]
+# Signes de `effectsicons.swf` que `EffectIcon.initialize` pose en (1, 1) sur l'icône d'un effet, selon l'opérateur de
+# l'effet (`o` de `effects_fr`) : nom d'export du SWF -> nom du PNG (lot X10).
+SIGNES_EFFETS = [("Icon+", "plus"), ("icon-", "moins"), ("Icon*", "fois")]
 # Scènes de clips/ rendues à une image donnée (symbole, SWF relatif au client, image, échelle) : le drapeau de combat
 # (`Gf`, `flag.swf` joué par `spriteLaunchVisualEffect`) est pris à l'image 30, flèche posée au-dessus du losange.
 # L'icône des poings (`defaultcc.swf`, case ² du corps à corps sans arme, lot X1) est prise à sa première image.
@@ -684,6 +690,20 @@ def lister_taches(client, familles, sortie_racine, remplacer, ignores=None):
         donjon = os.path.join(clips, "maps", "dungeon.swf")
         if os.path.exists(donjon):
             taches.append({"famille": "WorldMap", "type": "scene", "swf": donjon, "sortie": "WorldMap/dungeon", "echelle": 1})
+    if "EffectIcons" in familles:
+        # Icônes des effets de combat (`EFFECTSICON_FILE`) : `Icon_<c>` où c est la caractéristique de l'effet (`c` de
+        # `effects_fr`). `EffectIcon.initialize` recolore l'instance `_mcbackground` par `Color.setRGB` selon l'opérateur
+        # et pose le signe par-dessus : l'icône est donc rendue sans ce fond, et le fond seul dans le même cadre.
+        icones = os.path.join(clips, "effectsicons.swf")
+        if os.path.exists(icones):
+            noms = exports_ou_rien(icones)
+            for nom in sorted((n for n in noms if re.match(r"^Icon_\d+$", n)), key=lambda n: int(n[5:])):
+                taches.append({"famille": "EffectIcons", "type": "icone-effet", "swf": icones, "symbole": nom,
+                               "sortie": "EffectIcons/" + nom[5:], "echelle": 2})
+            for symbole, nom in SIGNES_EFFETS:
+                if symbole in noms:
+                    taches.append({"famille": "EffectIcons", "type": "symbole", "swf": icones, "symbole": symbole,
+                                   "sortie": "EffectIcons/" + nom, "echelle": 2})
     if "UI" in familles:
         core = os.path.join(client, "modules", "core.swf")
         if os.path.exists(core):
@@ -732,6 +752,24 @@ def executer(tache, binaire, sortie_racine, travail):
             resultat["octets"] += enregistrer(images[1], cible())
             resultat["octets"] += enregistrer(images[2], cible("_contour"))
             resultat["ecrits"] += [tache["sortie"], tache["sortie"] + "_contour"]
+        elif tache["type"] == "icone-effet":
+            with open(tache["swf"], "rb") as f:
+                donnees = f.read()
+            ident = exports(donnees)[tache["symbole"]]
+            complet = rendre(binaire, tache["swf"], travail, tache["echelle"], symbole=tache["symbole"], etiquette="effet")
+            if complet is None:
+                resultat["erreur"] = "rendu vide"
+                return resultat
+            icone = rendre_calque(binaire, tache["swf"], travail, tache["echelle"], symbole=tache["symbole"],
+                                  donnees=variante_calque(donnees, {"_mcbackground"}, False, sprite=ident), etiquette="effet")
+            fond = rendre_calque(binaire, tache["swf"], travail, tache["echelle"], symbole=tache["symbole"],
+                                 donnees=variante_calque(donnees, {"_mcbackground"}, True, sprite=ident), etiquette="effet")
+            images, x0, y0 = meme_cadre([complet, icone, fond])
+            resultat["octets"] += enregistrer(images[1], cible())
+            resultat["octets"] += enregistrer(images[2], cible("_fond"))
+            resultat["ecrits"] += [tache["sortie"], tache["sortie"] + "_fond"]
+            resultat["avertissements"] = complet.avertissements
+            resultat["cadre"] = (x0 * complet.echelle, y0 * complet.echelle, images[0].width, images[0].height)
         elif tache["type"] == "symbole-calques":
             with open(tache["swf"], "rb") as f:
                 donnees = f.read()
@@ -795,6 +833,15 @@ SOURCES = {
                  "et recolore par `Color.setRGB` pour montrer la sous-zone choisie : `sous-zones.tsv` donne leur position dans le même repère. "
                  "Les icônes d'indices de `hints.swf` sont nommées par leur gfx (`HI[id].g` de `hints_fr`).",
                  "symboles exportés, échelle 1 pour les tuiles et le parchemin, 2 pour les indices"),
+    "EffectIcons": ("clips/effectsicons.swf (exports Icon_<c>, Icon+, icon-, Icon*)",
+                    "EffectIcons/<c>.png + EffectIcons/<c>_fond.png, EffectIcons/plus.png, EffectIcons/moins.png, EffectIcons/fois.png",
+                    "Icônes des effets de combat (lot X10 : fiche d'un combattant `PlayerInfos`, icônes au-dessus d'un combattant survolé) : "
+                    "`Icon_<c>` où `c` est la caractéristique de l'effet (`c` de `effects_fr`), 16 × 16 dans le client. `EffectIcon.initialize` recolore "
+                    "l'instance `_mcbackground` par `Color.setRGB` selon l'opérateur de l'effet (`o` : « + » 0x0000FF, « - » 0xFF0000, « * » 0x00FF00, "
+                    "blanc sinon) et pose le signe `Icon+`, `Icon-` ou `Icon*` en (1, 1). `<c>.png` est l'icône sans ce fond, `<c>_fond.png` le fond seul "
+                    "dans le même cadre (à teinter), `plus.png`, `moins.png` et `fois.png` les trois signes ; `EffectIconArt` les compose. "
+                    "L'export `IconQte` du SWF est vide et n'est pas rendu.",
+                    "nom d'export ; calques obtenus en retirant ou en gardant seule l'instance `_mcbackground` d'une copie du SWF ; échelle 2"),
     "Spells": ("clips/spells/icons/<id>.swf", "sorts/<id>.png",
                "Icônes de sorts (barre de sorts, fiche de sort). Le dossier contenait déjà 512 icônes de 80 × 80, versionnées sans provenance ; "
                "l'outil n'exporte que les icônes absentes (sauf `--remplacer`), au même format : un rendu de ces mêmes SWF par l'outil "
@@ -876,7 +923,7 @@ def ecrire_tuiles(sortie_racine, resultats):
 
 VERSION_SWFSVG = "?"
 CLIENT_RACINE = "."
-FAMILLES = ["Smileys", "Emotes", "Jobs", "Challenges", "Alignments", "Emblems", "Portraits", "Items", "Spells", "WorldMap", "UI"]
+FAMILLES = ["Smileys", "Emotes", "Jobs", "Challenges", "Alignments", "Emblems", "Portraits", "Items", "Spells", "WorldMap", "UI", "EffectIcons"]
 
 
 def main(argv=None):

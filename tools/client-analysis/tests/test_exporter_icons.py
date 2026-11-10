@@ -239,6 +239,32 @@ class Export(unittest.TestCase):
         self.assertIn("--familles Challenges\n", provenance)
         self.assertIn("FIGHT_CHALLENGE_PATH", provenance)
 
+    def test_famille_icones_effets(self):
+        # Lot X10 : `Icon_<c>` rendu sans son fond et fond seul (instance `_mcbackground`), signes Icon+, icon-, Icon* ;
+        # `IconQte` (vide dans le client) et les exports sans numéro ne donnent aucune tâche.
+        balises = [sprite(1, []), sprite(2, [place(1, 1, "_mcbackground"), place(2, 1)]), sprite(3, [place(1, 1, "_mcbackground")]),
+                   exporte({"Icon_16": 2, "Icon_1": 3, "Icon+": 1, "icon-": 1, "Icon*": 1, "IconQte": 1, "Icon_x": 1})]
+        chemin = os.path.join(self.client, "clips", "effectsicons.swf")
+        with open(chemin, "wb") as f:
+            f.write(swf(balises, compresse=True))
+        taches = E.lister_taches(self.client, ["EffectIcons"], self.sortie, False)
+        self.assertEqual([(t["type"], t["symbole"], t["sortie"]) for t in taches], [
+            ("icone-effet", "Icon_1", "EffectIcons/1"), ("icone-effet", "Icon_16", "EffectIcons/16"),
+            ("symbole", "Icon+", "EffectIcons/plus"), ("symbole", "icon-", "EffectIcons/moins"), ("symbole", "Icon*", "EffectIcons/fois")])
+        self.assertTrue(all(t["famille"] == "EffectIcons" and t["echelle"] == 2 and t["swf"] == chemin for t in taches))
+        # Les deux calques d'une icône : sans le fond il reste le dessin, avec lui seul il ne reste que lui.
+        with open(chemin, "rb") as f:
+            donnees = f.read()
+        sans = placements(interne(E.variante_calque(donnees, {"_mcbackground"}, False, sprite=2), 2))
+        seul = placements(interne(E.variante_calque(donnees, {"_mcbackground"}, True, sprite=2), 2))
+        self.assertEqual([nom for _, nom in sans], [None])
+        self.assertEqual([nom for _, nom in seul], ["_mcbackground"])
+        self.assertIn("EffectIcons", E.FAMILLES)
+        self.assertIn("_mcbackground", E.SOURCES["EffectIcons"][2])
+        # Sans le SWF : aucune tâche, aucune erreur.
+        os.remove(chemin)
+        self.assertEqual(E.lister_taches(self.client, ["EffectIcons"], self.sortie, False), [])
+
     def test_options_invalides(self):
         for options in (["--familles", "Inconnue"], ["--swfsvg", os.path.join(self.dossier, "absent")]):
             r = subprocess.run([sys.executable, EXPORTEUR, "--client", self.client, "--sortie", self.sortie] + options,
