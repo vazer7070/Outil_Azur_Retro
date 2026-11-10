@@ -35,6 +35,9 @@ using Tool_BotProtocol.Utils.Crypto;
 // (poing DefaultCC, visée, cellules à portée, GA303 au clic, Échap, SH0) et clic sur un ennemi adjacent sans sort choisi → GA303.
 // Lot X9 : défis (Gd → colonne d'icônes du client avec infobulles, détail au clic, « voir la cible » → Gdi3 limité à une demande
 // par seconde, bouton affiche / cache, GdOK / GdKO → symboles d'état et lignes du chat), puis « Bonus de challenges » du résultat GE.
+// Lot X10 : invoqués groupés dans la ligne de temps (80 %, fond, bouton replier), survol d'un portrait → icônes d'effets au-dessus
+// du combattant, clic → fiche du combattant (effets GIE / GA, tours restants, résistances, états ; visée → GA303), barre des
+// envoûtements (objets en position 20 à 27, option « Buff », raccourci BUFF).
 internal static class BotFightUiSmoke
 {
     [STAThread]
@@ -52,7 +55,7 @@ internal static class BotFightUiSmoke
         {
             Application.EnableVisualStyles(); Run();
             Check(uiErrors.Count == 0, "Interface errors: " + string.Join(" / ", uiErrors.Select(e => e.GetType().Name + " " + e.Message)));
-            Console.WriteLine("OK: menu de placement GR1/GQ, clip « prêt » et icônes d'options par combattant, zones GDZ, invisibilité GA;150 (lot X7), options fN/fH/fS et Go±, drapeau Gf, ligne de temps GTL/GTR/GTS/GTF, corps à corps (case ², SH0, clic sur un ennemi adjacent) → GA303, abandon confirmé → GQ, spectateur, résultat GE PvM/PvP, bouton du mode tactique local (lot X33), défis Gd/GdOK/GdKO (colonne, détail, Gdi, chat, bonus du résultat ; lot X9)");
+            Console.WriteLine("OK: menu de placement GR1/GQ, clip « prêt » et icônes d'options par combattant, zones GDZ, invisibilité GA;150 (lot X7), options fN/fH/fS et Go±, drapeau Gf, ligne de temps GTL/GTR/GTS/GTF, corps à corps (case ², SH0, clic sur un ennemi adjacent) → GA303, abandon confirmé → GQ, spectateur, résultat GE PvM/PvP, bouton du mode tactique local (lot X33), défis Gd/GdOK/GdKO (colonne, détail, Gdi, chat, bonus du résultat ; lot X9), invoqués groupés et bouton replier de la ligne de temps, fiche du combattant et icônes d'effets, barre des envoûtements et raccourci BUFF (lot X10)");
         }
         catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
     }
@@ -123,6 +126,265 @@ internal static class BotFightUiSmoke
             Point centre = map.Cells[cellId].Centre;
             return image.GetPixel(centre.X, centre.Y);
         }
+    }
+
+    private static void WriteLang(string folder, string family, string body) =>
+        File.WriteAllText(Path.Combine(folder, family + ".xml"), "<?xml version='1.0' encoding='utf-8'?>\n<BotLang famille=\"" + family
+            + "\" langue=\"fr\" version=\"1\" source=\"" + family + "_fr_1.swf\">\n" + body + "\n</BotLang>\n", new UTF8Encoding(false));
+    /// <summary>Événement de souris remis au contrôle comme le ferait la boucle de messages (survol, relâchement).</summary>
+    private static void Mouse(Control control, string method, Point point, MouseButtons button = MouseButtons.None)
+    {
+        typeof(Control).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(MouseEventArgs) }, null)
+            .Invoke(control, new object[] { new MouseEventArgs(button, button == MouseButtons.None ? 0 : 1, point.X, point.Y, 0) });
+        Application.DoEvents();
+    }
+    private static Point Middle(Rectangle area) => new Point(area.X + area.Width / 2, area.Y + area.Height / 2);
+    /// <summary>Nombre de pixels d'une zone d'un contrôle dessiné hors écran qui satisfont un critère.</summary>
+    private static int CountPixels(Control control, Rectangle area, Func<Color, bool> match)
+    {
+        using (var image = new Bitmap(Math.Max(1, control.Width), Math.Max(1, control.Height)))
+        {
+            control.DrawToBitmap(image, new Rectangle(0, 0, image.Width, image.Height));
+            area.Intersect(new Rectangle(0, 0, image.Width, image.Height));
+            int count = 0;
+            for (int y = area.Top; y < area.Bottom; y++) for (int x = area.Left; x < area.Right; x++) if (match(image.GetPixel(x, y))) count++;
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// Lot X10, au tour du personnage 42 (cellule 3) avec l'allié 43 et le monstre -7 adjacent : invoqués groupés dans la ligne de
+    /// temps (<c>GA;181</c> puis <c>GA;999 … GTL</c> : portrait à 80 %, pas de 28 px, fond <c>TimelineItemSummonedBg</c>, bouton
+    /// replier), fiche du combattant au clic d'un portrait (titre, effets <c>GIE</c> et <c>GA</c> sans doublon, tours restants,
+    /// résistances du grade et esquives, états, icônes d'<c>effectsicons.swf</c>), clic pendant la visée (<c>GA303</c> puis fiche),
+    /// icônes d'effets au-dessus du combattant survolé, puis barre des envoûtements (positions 20 à 27 de l'inventaire, option
+    /// « Buff », raccourci <c>BUFF</c>). Les textes sont des fichiers synthétiques au format de lang2xml.py.
+    /// </summary>
+    private static void SummonsEffectsAndBuffs(GameClientFullform form, Accounts account, Socket peer, Fights fight, TimelineControl timeline, UserMapControl map, Cell near)
+    {
+        string lang = Path.Combine(TestPaths.Work, "x10-ui-lang"); Directory.CreateDirectory(lang);
+        foreach (string old in Directory.GetFiles(lang, "*.xml")) File.Delete(old);
+        WriteLang(lang, "effects", "<entree table=\"E\" id=\"112\" c=\"16\" d=\"+#1{~1~2 à }#2 dommages de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"116\" c=\"19\" d=\"-#1{~1~2 à -}#2 portée de test\" j=\"true\" o=\"-\" />\n"
+            + "<entree table=\"E\" id=\"118\" c=\"10\" d=\"+#1{~1~2 à }#2 force de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"125\" c=\"11\" d=\"+#1{~1~2 à }#2 vitalité de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"160\" c=\"27\" d=\"+#1{~1~2 à }#2 esquive PA de test\" j=\"true\" o=\"+\" />");
+        WriteLang(lang, "states", "<entree table=\"ST\" id=\"8\" n=\"Porté de test\" p=\"0\" />");
+        WriteLang(lang, "monsters", "<monstre id=\"102\" nom=\"Invoqué de test\" gfx=\"1200\" race=\"0\" alignement=\"-1\" expulsable=\"false\">"
+            + "<grade n=\"2\" ap=\"5\" niveau=\"14\" lp=\"40\" mp=\"2\" resistances=\"30,0,-10,7,-45,16,16\" /></monstre>");
+        WriteLang(lang, "spells", "<sort id=\"10\" nom=\"Sort de test\" description=\"Description de test.\" />");
+        WriteLang(lang, "items", "<type id=\"74\" nom=\"Bonbon de test\" superType=\"13\" />\n"
+            + "<objet id=\"8000\" nom=\"Bonbon de test\" type=\"74\" gfx=\"1\" niveau=\"1\" />\n"
+            + "<objet id=\"8001\" nom=\"Bénédiction de test\" type=\"74\" gfx=\"2\" niveau=\"1\" />\n"
+            + "<objet id=\"8002\" nom=\"Ressource de test\" type=\"74\" gfx=\"3\" niveau=\"1\" />");
+        WriteLang(lang, "lang", "<texte cle=\"TURNS\" valeur=\"tours de test\" />\n<texte cle=\"TURN\" valeur=\"tour de test\" />\n"
+            + "<texte cle=\"LAST_TURN\" valeur=\"dernier tour de test\" />\n<texte cle=\"INFINIT\" valeur=\"Infini de test\" />");
+        Check(LangData.Load(lang) == 6, "Synthetic X10 texts not loaded: " + string.Join(" / ", LangData.LoadWarnings));
+        try
+        {
+            // ------------------------------------------------------------ ligne de temps : invoqués groupés, bouton replier
+            Cell[] free = account.Game.Map.MapCells.Where(c => c != null && c.IsActive && c.IsWalkable()
+                && !fight.Fighters.Values.Any(f => !f.IsDead && f.CellId == c.CellID)).Take(2).ToArray();
+            Check(free.Length == 2 && timeline.Entries.Count == 3 && timeline.SummonedBackgrounds.Count == 0 && !timeline.Collapsed, "No free cell for the summons or timeline not ready");
+            int widthBefore = timeline.Width;
+            Check(timeline.ToggleBounds.Size == new Size(TimelineControl.ToggleWidth, TimelineControl.ToggleHeight)
+                && timeline.ToggleBounds.X > timeline.Entries[2].Bounds.Right && timeline.Width > timeline.ToggleBounds.Right, "Fold button is not at the right of the portraits");
+            // StarLoco : GA;181 (GM de l'invoqué, 16 champs) puis GA;999 qui porte le nouvel ordre GTL, l'invoqué après son invocateur.
+            Feed(account, "GA;181;42;+" + free[0].CellID + ";1;0;-8;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;30;3;3;0");
+            Feed(account, "GA;999;42;GTL|42|-8|43|-7");
+            PumpUntil(() => timeline.Entries.Count == 4 && timeline.Entries[1].FighterId == -8 && timeline.SummonedBackgrounds.Count == 1, "summoned fighter after its summoner");
+            IReadOnlyList<TimelineEntry> entries = timeline.Entries;
+            TimelineEntry owner = entries[0], summon = entries[1], ally = entries[2], monster = entries[3];
+            Check(summon.IsSummoned && summon.SummonerId == 42 && summon.Level == 14 && !owner.IsSummoned && !ally.IsSummoned && !monster.IsSummoned && owner.SummonerId == 0,
+                "GA;181 did not flag the summoned fighter in the timeline");
+            // Timeline.generate : _xscale = _yscale = 80 (30 x 35 → 24 x 28), 2 px plus bas, pas de 28 px après un invoqué.
+            Check(summon.Bounds.Size == new Size(24, 28) && owner.Bounds.Size == new Size(TimelineControl.ItemImageWidth, TimelineControl.ItemHeight)
+                && summon.Bounds.Y == owner.Bounds.Y + TimelineControl.SummonedHeightDelta && summon.Bounds.X - owner.Bounds.X == TimelineControl.ItemWidth
+                && ally.Bounds.X - summon.Bounds.X == TimelineControl.SummonedItemWidth && monster.Bounds.X - ally.Bounds.X == TimelineControl.ItemWidth,
+                "Summoned portrait is not laid out at 80 % with the ITEM_SUMMONED_WIDTH step: " + string.Join(" ", entries.Select(entry => entry.Bounds.ToString())));
+            Rectangle background = timeline.SummonedBackgrounds[0];
+            Check(background.X == owner.Bounds.X && background.Y == owner.Bounds.Y && background.Right == summon.Bounds.Right + 1
+                && background.Height == TimelineControl.SummonedBackgroundHeight, "Summoned background does not run from the summoner to its creature: " + background);
+            Check(timeline.Describe(summon).EndsWith("Créature invoquée") && !timeline.Describe(owner).Contains("invoquée"), "Portrait tooltip of a summoned fighter: " + timeline.Describe(summon));
+            using (var image = new Bitmap(timeline.Width, timeline.Height))
+            {
+                timeline.DrawToBitmap(image, new Rectangle(0, 0, image.Width, image.Height));
+                // Filet du haut du fond (#D5CFAA) au-dessus du portrait réduit, qui commence 2 px plus bas.
+                Color rule = image.GetPixel(summon.Bounds.X + 6, background.Y);
+                Check(Math.Abs(rule.R - 213) <= 6 && Math.Abs(rule.G - 207) <= 6 && Math.Abs(rule.B - 170) <= 6, "Summoned background rule is not #D5CFAA: " + rule);
+                Color button = image.GetPixel(timeline.ToggleBounds.X + 1, timeline.ToggleBounds.Y + 1);
+                Check(button.R > 240 && Math.Abs(button.G - 102) <= 12 && button.B < 20, "Fold button is not the orange of the client: " + button);
+            }
+            // Second invoqué du même invocateur : le fond s'allonge ; rangé après un autre combattant, il ouvre un second fond.
+            Feed(account, "GA;181;42;+" + free[1].CellID + ";1;0;-9;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;40;5;2;0");
+            Feed(account, "GA;999;42;GTL|42|-8|-9|43|-7");
+            PumpUntil(() => timeline.Entries.Count == 5 && timeline.Entries[2].FighterId == -9, "second summoned fighter");
+            entries = timeline.Entries;
+            Check(timeline.SummonedBackgrounds.Count == 1 && timeline.SummonedBackgrounds[0].X == entries[0].Bounds.X
+                && timeline.SummonedBackgrounds[0].Right == entries[2].Bounds.Right + 1 && entries[2].Bounds.X - entries[1].Bounds.X == TimelineControl.SummonedItemWidth
+                && entries[3].Bounds.X - entries[2].Bounds.X == TimelineControl.SummonedItemWidth, "Two summoned fighters do not share one background");
+            Feed(account, "GA;999;42;GTL|42|-8|43|-9|-7");
+            PumpUntil(() => timeline.SummonedBackgrounds.Count == 2, "one background per summoner");
+            entries = timeline.Entries;
+            Check(entries[3].FighterId == -9 && timeline.SummonedBackgrounds[1].X == entries[2].Bounds.X && timeline.SummonedBackgrounds[1].Right == entries[3].Bounds.Right + 1
+                && timeline.SummonedBackgrounds[0].Right == entries[1].Bounds.Right + 1, "Second summoned background does not start at the previous regular portrait");
+            // _btnOpenClose : replié, seul le bouton reste (layout_mc._visible = false) ; un second clic remontre les portraits.
+            int widthOpen = timeline.Width;
+            Check(widthOpen == widthBefore + 2 * TimelineControl.SummonedItemWidth, "Timeline width does not follow the summoned portraits");
+            Mouse(timeline, "OnMouseUp", Middle(timeline.ToggleBounds), MouseButtons.Left);
+            Check(timeline.Collapsed && timeline.Visible && timeline.Width < TimelineControl.ItemWidth && timeline.Entries.Count == 5
+                && timeline.EntryAt(Middle(timeline.Entries[0].Bounds)) == null && !timeline.ClickFighter(42), "Folded timeline still answers on its portraits");
+            Mouse(timeline, "OnMouseUp", Middle(timeline.ToggleBounds), MouseButtons.Left);
+            Check(!timeline.Collapsed && timeline.Width == widthOpen && timeline.EntryAt(Middle(timeline.Entries[0].Bounds)) != null, "Timeline did not unfold");
+            Feed(account, "GA;999;42;GTL|42|-8|-9|43|-7");
+            PumpUntil(() => timeline.SummonedBackgrounds.Count == 1, "summoned fighters back after their summoner");
+
+            // ------------------------------------------------------------ fiche du combattant : clic sur un portrait
+            // StarLoco annonce un bonus par GIE puis par GA : la fiche ne le montre qu'une fois ; GA;116 n'a pas de GIE.
+            Feed(account, "GIE112;-8;5;;;;3;10"); Feed(account, "GA;112;42;-8,5,3"); Feed(account, "GA;116;42;-8,1,2");
+            Check(fight.GetModerator(-8, Fights.DamagesCharacteristic) == 5 && fight.GetModerator(-8, 19) == -1, "Moderators of the summoned fighter");
+            FighterInfoPanel card = form.Panels.Get<FighterInfoPanel>();
+            Check(card != null && !form.Panels.IsOpen(card) && card.FighterId == 0, "Fighter card is not registered or already open");
+            Mouse(timeline, "OnMouseUp", Middle(timeline.Entries[1].Bounds), MouseButtons.Left);
+            PumpUntil(() => form.Panels.Current == card && card.FighterId == -8, "fighter card after a click on the portrait");
+            string summonName = fight.Fighters[-8].Name;
+            // PlayerInfos : EFFECTS + " " + nom + " (" + LEVEL_SMALL + niveau + ")", sans espace après « Niv. ».
+            Check(card.Title == "Effets " + summonName + " (Niv.14)", "Fighter card title: " + card.Title);
+            Check(card.Effects.Count == 2 && card.Effects[0].EffectId == 112 && card.Effects[0].Source == FightEffectSource.EffectPacket
+                && card.Effects[1].EffectId == 116 && card.Effects[1].Source == FightEffectSource.GameAction,
+                "Fighter card effects: " + string.Join(",", card.Effects.Select(effect => effect.Source + ":" + effect.EffectId)));
+            FighterEffectList list = card.EffectList;
+            Check(FighterEffectList.SpellText(card.Effects[0]) == "Sort de test" && FighterEffectList.TurnsText(card.Effects[0]) == "3 tours de test"
+                && FighterEffectList.DescriptionText(card.Effects[0]) == "+5 dommages de test (3 tours de test)" && list.TipFor(0) == "Description de test.",
+                "First effect row: " + FighterEffectList.SpellText(card.Effects[0]) + " / " + FighterEffectList.TurnsText(card.Effects[0]) + " / " + FighterEffectList.DescriptionText(card.Effects[0]));
+            Check(FighterEffectList.SpellText(card.Effects[1]) == "" && FighterEffectList.TurnsText(card.Effects[1]) == "2 tours de test"
+                && FighterEffectList.DescriptionText(card.Effects[1]) == "-1 portée de test (2 tours de test)" && list.TipFor(1) == "-1 portée de test (2 tours de test)" && list.TipFor(5) == "",
+                "Second effect row: " + FighterEffectList.DescriptionText(card.Effects[1]));
+            Check(card.SummaryText.Contains("30") && card.SummaryText.Contains(" PV · 3 PA · 3 PM · Créature invoquée (Personnage de test)"), "Fighter card summary: " + card.SummaryText);
+            // Résistances du grade 2 de monsters.xml (le GM de combat d'un monstre StarLoco n'en porte pas), puis esquive PA de GA;160.
+            Check(card.ResistancesText == "Neutre 30 % · Terre 0 % · Feu -10 % · Eau 7 % · Air -45 %\nEsquive PA 16 % · Esquive PM 16 %", "Fighter card resistances: " + card.ResistancesText);
+            Check(card.StatesText == "", "States shown without any state: " + card.StatesText);
+            FeedFromNetwork(account, "GA;160;42;-8,10,2"); FeedFromNetwork(account, "GA;950;42;-8,8,1");
+            PumpUntil(() => card.Effects.Count == 3 && card.ResistancesText.EndsWith("Esquive PA 26 % · Esquive PM 16 %") && card.StatesText == "États : Porté de test",
+                "fighter card follows the fight (packets received on the network thread)");
+            Check(list.Height == 3 * FighterEffectList.RowHeight && list.Width > 150 && list.RowBounds(2).Y == 70 && list.IconBounds(1) == new Rectangle(4, 39, 16, 16),
+                "Effect rows are not laid out like UI_PlayerInfosEffectsItem: " + list.Size);
+            // Icônes d'effectsicons.swf composées hors du fil de l'interface : fond bleu pour « + », rouge pour « - » (EffectIcon.initialize).
+            CountPixels(list, list.IconBounds(0), color => false);
+            PumpUntil(() => list.IconsResolved, "effect icons composed off the UI thread");
+            Func<Color, bool> blue = color => color.B > 150 && color.R < 110 && color.G < 110, red = color => color.R > 150 && color.G < 110 && color.B < 110;
+            int blueFirst = CountPixels(list, list.IconBounds(0), blue), redFirst = CountPixels(list, list.IconBounds(0), red);
+            int redSecond = CountPixels(list, list.IconBounds(1), red), blueSecond = CountPixels(list, list.IconBounds(1), blue);
+            Check(blueFirst >= 60 && redFirst * 4 < blueFirst && redSecond >= 60 && blueSecond * 4 < redSecond,
+                "Effect icon backgrounds are not tinted by the operator: + " + blueFirst + " blue / " + redFirst + " red, - " + redSecond + " red / " + blueSecond + " blue");
+            // Second clic sur le même portrait : la fiche reste ouverte (bForceLoad faux pour le même combattant).
+            Check(timeline.ClickFighter(-8) && form.Panels.Current == card && card.FighterId == -8 && form.Panels.Stack.Count(panel => panel == card) == 1, "Second click closed or duplicated the fighter card");
+
+            // ------------------------------------------------------------ survol d'un portrait : icônes d'effets au-dessus du combattant
+            Check(form.Map.EffectsFighterId == null && timeline.HoveredEntry == null, "Effects shown above a fighter without hovering its portrait");
+            PumpUntil(() => map.GetActorVisualState(-8) != null && map.GetActorVisualState(-8).IsVisible, "summoned fighter drawn on the map");
+            Func<int> blueOnMap = () =>
+            {
+                using (var image = new Bitmap(Math.Max(1, map.Width), Math.Max(1, map.Height)))
+                using (Graphics graphics = Graphics.FromImage(image))
+                {
+                    map.DrawCells(graphics);
+                    int count = 0;
+                    for (int y = 0; y < image.Height; y++) for (int x = 0; x < image.Width; x++) if (blue(image.GetPixel(x, y))) count++;
+                    return count;
+                }
+            };
+            int blueBefore = blueOnMap();
+            Mouse(timeline, "OnMouseMove", Middle(timeline.Entries[1].Bounds));
+            Check(timeline.HoveredEntry != null && timeline.HoveredEntry.FighterId == -8 && form.Map.EffectsFighterId == -8 && timeline.Cursor == Cursors.Hand,
+                "Hovering a portrait does not show the effects of its fighter");
+            IReadOnlyList<KeyValuePair<FightEffect, int>> overhead = UserMapControl.EffectOverheadIcons(fight.GetShownEffects(-8));
+            Check(overhead.Count == 3 && overhead[0].Key.EffectId == 112 && overhead.All(icon => icon.Value == 1)
+                && UserMapControl.EffectOverheadIcons(fight.GetShownEffects(-8).Concat(fight.GetShownEffects(-8))).All(icon => icon.Value == 2)
+                && UserMapControl.EffectOverheadIcons(null).Count == 0, "Overhead effect icons are not one per effect number with its count");
+            int blueHovered = blueOnMap();
+            Check(blueHovered >= blueBefore + 40, "Effect icons are not drawn above the hovered fighter: " + blueBefore + " -> " + blueHovered);
+            Mouse(timeline, "OnMouseMove", Middle(timeline.Entries[0].Bounds));
+            Check(timeline.HoveredEntry.FighterId == 42 && form.Map.EffectsFighterId == 42, "Hover did not follow the mouse to another portrait");
+            typeof(Control).GetMethod("OnMouseLeave", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(timeline, new object[] { EventArgs.Empty });
+            Check(timeline.HoveredEntry == null && form.Map.EffectsFighterId == null && blueOnMap() == blueBefore, "Effect icons stay after the mouse left the timeline");
+
+            // ------------------------------------------------------------ clic pendant la visée : le portrait vaut la cellule du combattant
+            Feed(account, "GTM|42;0;100;8;3;3;;100");
+            Check(form.ProcessShortcut(Keys.Oem7) && form.Map.SelectedSpellId == Fights.CloseCombatSpellId, "SH0 does not select the close combat before the portrait click");
+            Check(timeline.ClickFighter(-7), "Portrait of the monster not found");
+            Expect(peer, "GA303" + near.CellID, "Click on a portrait while aiming does not cast on its fighter");
+            PumpUntil(() => card.FighterId == -7 && form.Panels.Current == card && card.Effects.Count == 0, "fighter card of the targeted monster");
+            Check(card.Title == "Effets " + fight.Fighters[-7].Name && card.ResistancesText == "Résistances inconnues" && list.Height == FighterEffectList.RowHeight,
+                "Card of a monster without texts: " + card.Title + " / " + card.ResistancesText);
+            Feed(account, "GAS42"); Feed(account, "GA;300;42;0," + near.CellID + ",0,1"); Feed(account, "GA;102;42;42,-4"); Feed(account, "GAF0|42");
+            Expect(peer, "GKK0", "GAF of the attack sent from the timeline not acknowledged");
+            Feed(account, "GA;102;42;42,-0");
+            PumpUntil(() => form.Map.SelectedSpellId == null && !fight.IsActionPending, "aim released after the portrait click");
+            // Sans visée, le clic n'envoie rien : seule la fiche change.
+            Check(timeline.ClickFighter(42), "Own portrait not found");
+            PumpUntil(() => card.FighterId == 42, "own fighter card");
+            NoPacket(peer, "A portrait click without aim sent a packet");
+            Check(card.Title == "Effets Personnage de test (Niv.25)" && card.ResistancesText.StartsWith("Neutre 0 % · ") && !card.SummaryText.Contains("invoquée"),
+                "Own fighter card: " + card.Title + " / " + card.SummaryText);
+
+            // ------------------------------------------------------------ barre des envoûtements (UI_Buff) : positions 20 à 27
+            BuffBar buffs = form.Buffs;
+            form.Options.Buff = true; Application.DoEvents();
+            Check(buffs != null && !buffs.Visible && buffs.Slots.Count == 0 && buffs.ShowBuffs, "Buff bar shown without any item in positions 20 to 27");
+            Check(BuffBar.SlotOffset(20) == 160 && BuffBar.SlotOffset(21) == 137 && BuffBar.SlotOffset(26) == 22 && BuffBar.SlotOffset(27) == 0
+                && BuffBar.SlotOffset(19) == -1 && BuffBar.SlotOffset(28) == -1, "Buff slots are not at the abscissas of _ctr20 … _ctr27");
+            // Objets 20 et 21 aux positions 0x14 = 20 et 0x17 = 23, objet 22 dans le sac (ignoré par la barre).
+            FeedFromNetwork(account, "OAKO14~1f40~1~14~7d#a#0#0#0d0+10;15~1f41~1~17~76#5#0#0#0d0+5;16~1f42~3~~");
+            PumpUntil(() => buffs.Visible && buffs.Slots.Count == 2, "buff bar after OAK received on the network thread");
+            Check(buffs.IsHandleCreated && !buffs.InvokeRequired, "Buff bar got its window handle on the network thread");
+            Check(buffs.Slots[0].Position == 20 && buffs.Slots[0].Item.ID == 8000 && buffs.Slots[1].Position == 23 && buffs.Slots[1].Item.ID == 8001
+                && buffs.Size == new Size(89, BuffBar.CellSize) && buffs.Slots[1].Bounds == new Rectangle(0, 0, 20, 20) && buffs.Slots[0].Bounds == new Rectangle(69, 0, 20, 20),
+                "Buff slots: " + string.Join(" ", buffs.Slots.Select(slot => slot.Position + "@" + slot.Bounds)) + " in " + buffs.Size);
+            // Bord droit de UI_Buff (case 20) à 73 px du bord droit de la colonne du groupe, à gauche du volet ouvert ; jamais sur la ligne de temps.
+            Func<int> barRight = () => (form.Panels.Visible && form.Panels.Current != null ? form.Panels.Left - 4 : buffs.Parent.ClientSize.Width - 6) - 73;
+            Check(buffs.Parent == timeline.Parent && buffs.Right == barRight() && (buffs.Top == 4 || buffs.Top == timeline.Bottom + 4) && !buffs.Bounds.IntersectsWith(timeline.Bounds),
+                "Buff bar is not placed like UI_Buff: " + buffs.Bounds + " (expected right " + barRight() + ", timeline " + timeline.Bounds + ")");
+            // Buff.over : nom de l'objet puis ses effets.
+            Check(BuffBar.Describe(buffs.Slots[0].Item) == "Bonbon de test\n+10 vitalité de test" && BuffBar.Describe(buffs.Slots[1].Item) == "Bénédiction de test\n+5 force de test"
+                && BuffBar.Describe(null) == "", "Buff tooltip: " + BuffBar.Describe(buffs.Slots[0].Item));
+            Check(buffs.SlotAt(new Point(5, 5)) == buffs.Slots[1] && buffs.SlotAt(new Point(75, 5)) == buffs.Slots[0] && buffs.SlotAt(new Point(40, 5)) == null, "SlotAt does not find the cells");
+            Check(CountPixels(buffs, buffs.Slots[0].Bounds, color => color.GetBrightness() > 0.5f) > 60 && CountPixels(buffs, new Rectangle(30, 0, 30, 20), color => color.GetBrightness() > 0.5f) == 0,
+                "Buff cells are not drawn, or the gap between two cells is");
+            // Clic : fiche de l'objet (BuffInfos) ; second clic sur la même case : refermée.
+            BuffSlot clicked = null; EventHandler<BuffSlot> onSlot = (s, slot) => clicked = slot; buffs.SlotClicked += onSlot;
+            Mouse(buffs, "OnMouseUp", Middle(buffs.Slots[1].Bounds), MouseButtons.Left);
+            Check(clicked != null && clicked.Position == 23 && buffs.Details != null && buffs.Details.TemplateId == 8001 && buffs.Details.Name == "Bénédiction de test"
+                && buffs.Details.Effects.SequenceEqual(new[] { "+5 force de test" }), "Click on a buff cell does not open its item sheet");
+            Mouse(buffs, "OnMouseUp", Middle(buffs.Slots[1].Bounds), MouseButtons.Left);
+            Check(buffs.Details == null, "Second click on the same buff cell kept the sheet");
+            Check(buffs.ClickSlot(20) && buffs.Details.TemplateId == 8000 && !buffs.ClickSlot(25) && buffs.Details.TemplateId == 8000, "ClickSlot on an occupied then on an empty position");
+            // Option « Buff » (OPTION_BUFF) et raccourci BUFF (Maj + « - » du pavé numérique, k = 109 c = 2 de shortcuts.xml).
+            form.Options.Buff = false;
+            PumpUntil(() => !buffs.Visible && buffs.Details == null && !buffs.ShowBuffs, "option Buff off hides the bar and its sheet");
+            Check(buffs.Slots.Count == 2 && !buffs.ClickSlot(20), "Hidden buff bar lost its items or still answers");
+            Check(form.ProcessShortcut(Keys.Subtract | Keys.Shift), "Shortcut BUFF (Shift + numpad minus) not handled");
+            PumpUntil(() => form.Options.Buff && buffs.Visible, "shortcut BUFF shows the bar again");
+            NoPacket(peer, "Buff bar, option or shortcut sent a packet");
+            // OM : l'objet quitte la position 20 (sac) ; la barre se réduit à la case 23 sans bouger son ancrage ; OM vers 25 ; OR.
+            Feed(account, "OM20|");
+            PumpUntil(() => buffs.Slots.Count == 1 && buffs.Slots[0].Position == 23, "OM to the bag removes the cell");
+            Check(buffs.Width == BuffBar.CellSize && buffs.Left == barRight() - BuffBar.BarWidth + BuffBar.SlotOffset(23) && buffs.Details == null,
+                "Remaining cell moved away from its client abscissa: " + buffs.Bounds);
+            Feed(account, "OM22|25");
+            PumpUntil(() => buffs.Slots.Count == 2 && buffs.Slots[1].Position == 25 && buffs.Slots[1].Item.ID == 8002, "OM to position 25 adds a cell");
+            Check(buffs.Width == BuffBar.SlotOffset(23) - BuffBar.SlotOffset(25) + BuffBar.CellSize && buffs.Slots[1].Bounds.X == 0, "Cell of position 25 is not at the left of position 23");
+            Feed(account, "OR21"); Feed(account, "OR22"); Feed(account, "ORx");
+            PumpUntil(() => !buffs.Visible && buffs.Slots.Count == 0, "OR empties the bar");
+            buffs.SlotClicked -= onSlot;
+
+            // ------------------------------------------------------------ retour à l'état attendu par la suite du test
+            Feed(account, "OR20");
+            Feed(account, "GA;103;42;-8"); Feed(account, "GA;103;42;-9"); Feed(account, "GA;999;42;GTL|42|43|-7");
+            PumpUntil(() => timeline.Entries.Count == 3 && timeline.SummonedBackgrounds.Count == 0 && timeline.Width == widthBefore, "summoned fighters removed");
+            Check(form.Panels.Current == card && card.FighterId == 42, "Fighter card closed before the end of the fight");
+        }
+        finally { LangData.Clear(); }
     }
 
     private static void Run()
@@ -404,6 +666,8 @@ internal static class BotFightUiSmoke
                         Hover(map, walk.CellID); PumpUntil(() => map.PathPreview.Count == 2, "combat path back on a free cell");
                         Feed(account, "GTF42"); PumpUntil(() => map.PathPreview.Count == 0, "combat path kept after the end of the turn");
                         Feed(account, "GTS42|30000"); PumpUntil(() => fight.IsMyTurn, "own turn again");
+                        // ---------------------------------------------------------------- lot X10 : invoqués, fiche du combattant, envoûtements
+                        SummonsEffectsAndBuffs(form, account, peer, fight, timeline, map, near);
                         Feed(account, "GA;103;42;-7"); PumpUntil(() => timeline.Entries.Count == 2, "dead fighter removed");
                         Feed(account, "GTL|x"); Feed(account, "GTL|42|zz"); Application.DoEvents();
                         Check(timeline.Entries.Count == 2 && timeline.Visible, "Malformed GTL changed the timeline");
@@ -421,6 +685,9 @@ internal static class BotFightUiSmoke
                         Feed(account, "GV"); Expect(peer, "GC1", "GV is not answered by GC1");
                         PumpUntil(() => !combatTools.Visible && !timeline.Visible && !options.Visible && !fight.IsInFight, "GV hides the fight controls");
                         Check(!(form.Panels.Current is FightResultPanel), "Result panel opened on GV");
+                        // Lot X10 : la fiche du combattant se ferme avec le combat (unloadUIComponent("PlayerInfos") de Game.onLeave).
+                        PumpUntil(() => !form.Panels.IsOpen(form.Panels.Get<FighterInfoPanel>()) && form.Panels.Get<FighterInfoPanel>().FighterId == 0, "fighter card closed with the fight");
+                        Check(!form.Panels.Get<FighterInfoPanel>().ShowFighter(42) && form.Map.EffectsFighterId == null, "Fighter card opens outside a fight");
 
                         // ---------------------------------------------------------------- résultat PvM : GE avec bonus d'étoiles
                         Feed(account, "GJK2|0|1|0|30000|4"); Feed(account, "GIC|42;3;1");
