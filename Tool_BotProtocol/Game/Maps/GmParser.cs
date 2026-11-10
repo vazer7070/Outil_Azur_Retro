@@ -456,6 +456,7 @@ namespace Tool_BotProtocol.Game.Maps
             {
                 if (parts[i].Length == 0) continue;
                 string[] fields = parts[i].Split(';');
+                if (fields[0].Length == 0) { unreadable++; continue; }
                 char sign = fields[0][0];
                 string id = fields[0].Substring(1);
                 if (id.Length == 0 || (sign != '+' && sign != '-')) { unreadable++; continue; }

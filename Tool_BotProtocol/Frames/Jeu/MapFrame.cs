@@ -17,7 +17,7 @@ namespace Tool_BotProtocol.Frames.Jeu
     /// <summary>
     /// Carte et acteurs : <c>GM</c> (par type, comme <c>Game.onMovement</c>), <c>GA</c> hors combat (0 refus, 1 déplacement,
     /// 2 changement de carte, les autres via <see cref="GameActionRouter"/>), <c>GDM</c>/<c>GI</c>, <c>GDF</c>, <c>GDO</c>,
-    /// <c>GDC</c>, <c>eD</c>, <c>Oa</c> et <c>Gc</c>. Les paquets mal formés sont journalisés ou ignorés, jamais fatals.
+    /// <c>GDC</c>, <c>eD</c>, <c>Oa</c>, <c>Gc</c> et <c>Gt</c>. Les paquets mal formés sont journalisés ou ignorés, jamais fatals.
     /// </summary>
     internal class MapFrame : Frame
     {
@@ -330,24 +330,8 @@ namespace Tool_BotProtocol.Frames.Jeu
                     return;
                 }
                 if (unreadable > 0) client.account.Logger?.LogDanger("CARTE", unreadable + " combattant(s) illisible(s) dans " + Shorten(message));
-                FightSwordsActor swords = null; FightTeamFlag team = null;
-                foreach (FightSwordsActor candidate in map.FightSwords.Values)
-                {
-                    team = candidate?.Team(teamId);
-                    if (team != null) { swords = candidate; break; }
-                }
-                if (team == null)
-                {
+                if (!map.ApplyFightTeam(teamId, changes))
                     client.account.Logger?.LogDebug("CARTE", "Gt d'une équipe sans épées sur la carte, ignoré : " + Shorten(message));
-                    return;
-                }
-                bool changed = false;
-                foreach (GmParser.TeamChange change in changes)
-                {
-                    if (change.IsAdded) { team.SetMember(change.Member); changed = true; }
-                    else changed |= team.RemoveMember(change.RemovedId);
-                }
-                if (changed) map.NotifyActorUpdated(swords);
             }
             catch (Exception error) when (!(error is OutOfMemoryException))
             {

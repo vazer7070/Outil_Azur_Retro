@@ -38,7 +38,8 @@ internal static class BotActorRenderSmoke
             Layers();
             Run();
             Console.WriteLine("OK: orientation 3 mirrors R, walk strip frames, pixel-exact hit test above the cell, selection tint, "
-                + "group overhead (Niveau N, stars), timed bubbles, chat emote/think bubbles, emote icons, path preview, missing/unreadable PNG silhouettes");
+                + "group overhead (Niveau N, stars), timed bubbles, chat emote/think bubbles, emote icons, path preview, missing/unreadable PNG silhouettes, "
+                + "fight swords teams (Gt), NPC sub-area colour, overhead scale");
         }
         catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
     }
@@ -170,12 +171,144 @@ internal static class BotActorRenderSmoke
             OverheadLayer.Draw(graphics, overhead, new Rectangle(4, 4, size.Width, size.Height), null);
         }
 
+        // PNJ : couleur du camp de la sous-zone quand al / am l'ont annoncée (NPC_ALIGNMENT_COLOR), #FFFF99 sinon ; les autres acteurs l'ignorent.
+        var npc = new NpcActor(-1, 999901);
+        Check(OverheadLayer.Describe(npc, false, false).Color == OverheadLayer.TextOther && OverheadLayer.Describe(npc, false, false, 0, null).Color == OverheadLayer.TextOther,
+            "An NPC outside a known sub-area is not #FFFF99");
+        Check(OverheadLayer.Describe(npc, false, false, 0, 0).Color == 0x66FF99 && OverheadLayer.Describe(npc, false, false, 0, 1).Color == 0x00FFFF
+            && OverheadLayer.Describe(npc, false, false, 0, 2).Color == 0xFF6666, "An NPC does not take NPC_ALIGNMENT_COLOR of its sub-area");
+        Check(OverheadLayer.Describe(npc, false, false, 0, -1).Color == OverheadLayer.TextOther && OverheadLayer.Describe(npc, false, false, 0, 3).Color == OverheadLayer.TextOther,
+            "A sub-area side outside NPC_ALIGNMENT_COLOR does not fall back to #FFFF99");
+        Check(OverheadLayer.Describe(group, false, false, 0, 2).Color == overhead.Color, "The sub-area side changed the colour of a monster group");
+
         Check(BubbleLayer.DurationFor("Bonjour") == 4000 + 7 * 50, "Bubble duration is not 4000 + 50 per character");
         BubbleKind kind;
         Check(BubbleLayer.BubbleText(Channel(43, "*danse.*"), out kind) == "*Danse*" && kind == BubbleKind.Chat, "Emote bubble text was not capitalised without its final dot");
         Check(BubbleLayer.BubbleText(Channel(43, "!THINK!hmm"), out kind) == "hmm" && kind == BubbleKind.Think, "!THINK! did not give a think bubble");
         Check(BubbleLayer.BubbleText(Channel(43, "**12**"), out kind) == null, "A speaking item produced a bubble");
         Check(BubbleLayer.BubbleText(null, out kind) == null, "A null message produced a bubble");
+    }
+
+    /// <summary>Pixels sombres (fond des surtêtes : noir à 70 % sur la carte) d'une image.</summary>
+    private static int Dark(Bitmap image) => Count(image, c => c.R < 90 && c.G < 90 && c.B < 90);
+
+    /// <summary>
+    /// Lot X37 : épées d'un combat de la carte. Chaque épée a son survol et sa surtête, écrite depuis les combattants annoncés
+    /// par <c>Gt</c> (rien avant) ; au-delà de 100 % la surtête grandit avec la carte, en dessous elle garde sa taille.
+    /// </summary>
+    private static void SwordsAndScale(Map map, TestView view)
+    {
+        view.Fit();
+        view.Move(new Point(1, 1));
+        FightSwordsActor swords = GmParser.ParseFightSwords("900;4|900;20;0;-1|-7;26;1;2");
+        map.AddFightSwords(swords);
+        Render(view, "bot-rendu-epees").Dispose();
+        UserMapControl.ActorVisualState[] flags = view.GetActorVisualStates().Where(state => state.Entity is FightSwordsActor).OrderBy(state => state.MemberIndex).ToArray();
+        Check(flags.Length == 2 && flags[0].MemberIndex == 0 && flags[1].MemberIndex == 1 && flags.All(state => !state.IsHovered), "The two swords of the fight are not drawn");
+        Func<UserMapControl.ActorVisualState, Point> middle = state =>
+            Point.Round(new PointF(state.SpriteBounds.Left + state.SpriteBounds.Width / 2, state.SpriteBounds.Top + state.SpriteBounds.Height / 2));
+        int plain;
+        using (Bitmap before = Render(view, "bot-rendu-epees-sans-survol")) plain = Dark(before);
+
+        // Survol sans Gt : l'épée est sélectionnée mais le client n'écrit rien (Team.name vide).
+        view.Move(middle(flags[0]));
+        flags = view.GetActorVisualStates().Where(state => state.Entity is FightSwordsActor).OrderBy(state => state.MemberIndex).ToArray();
+        Check(ReferenceEquals(view.HoveredActor, swords) && flags[0].IsHovered && !flags[1].IsHovered, "Hovering a sword does not select that sword only");
+        Check(OverheadLayer.DescribeTeam(swords, swords.Teams[0]) == null && OverheadLayer.Describe(swords, false, false) == null, "Swords without Gt have an overhead");
+        using (Bitmap empty = Render(view, "bot-rendu-epees-survol-vide"))
+            Check(Dark(empty) < plain + 40, "An overhead was drawn above swords whose team is unknown");
+
+        // Gt : joueurs de l'équipe 900, monstres de l'équipe -7.
+        Check(GmParser.TryParseTeam("900|+43;Alice;50|+44;Bruno;7", out long players, out List<GmParser.TeamChange> changes, out int unreadable) && players == 900 && changes.Count == 2
+            && unreadable == 0 && map.ApplyFightTeam(players, changes), "Gt of the players was not parsed or applied");
+        Check(GmParser.TryParseTeam("-7|+-1;101;5|+-2;102;7|+x", out long monsters, out changes, out unreadable) && monsters == -7 && changes.Count == 2 && unreadable == 1
+            && map.ApplyFightTeam(monsters, changes), "Gt of the monsters was not parsed or applied");
+        Check(!map.ApplyFightTeam(12345, changes) && !GmParser.TryParseTeam("x|+1;a;1", out monsters, out changes, out unreadable) && !GmParser.TryParseTeam("", out monsters, out changes, out unreadable),
+            "An unknown or unreadable team was accepted");
+        OverheadContent first = OverheadLayer.DescribeTeam(swords, swords.Teams[0]), second = OverheadLayer.DescribeTeam(swords, swords.Teams[1]);
+        Check(first != null && first.Layout == OverheadLayout.Text && first.Text == "Alice(50)\nBruno(7)" && first.Title == null && first.Color == OverheadLayer.TextOther,
+            "Players team overhead differs from Team.name: " + first);
+        Check(second != null && second.Layout == OverheadLayout.Group && second.Title == "Niveau 12" && second.Text.Split('\n').Length == 2 && second.Text.EndsWith("(7)")
+            && second.Color == OverheadLayer.AlignmentColors[2] && second.Stars == -1, "Monsters team overhead is not « Niveau 12 » with one line per fighter: " + second);
+        Check(OverheadLayer.Describe(swords, false, false).Text == first.Text, "Describe(swords) is not the overhead of its first known team");
+        // Une équipe de monstres n'est titrée que pour les combats de type 2, 3 ou 4 : pas dans un défi (0).
+        FightSwordsActor duel = GmParser.ParseFightSwords("950;0|950;30;1;-1");
+        map.AddFightSwords(duel);
+        Check(GmParser.TryParseTeam("950|+-3;101;9", out long duelTeam, out changes, out unreadable) && map.ApplyFightTeam(duelTeam, changes), "Gt of the duel was not applied");
+        OverheadContent untitled = OverheadLayer.DescribeTeam(duel, duel.Teams[0]);
+        Check(untitled.Layout == OverheadLayout.Text && untitled.Title == null && untitled.Text.EndsWith("(9)"), "A monsters team outside fight types 2, 3 and 4 has a title");
+        map.RemoveFightSwords(950);
+
+        int oneLine, twoLines;
+        using (Bitmap named = Render(view, "bot-rendu-epees-survol"))
+        {
+            twoLines = Dark(named) - plain;
+            Check(twoLines > 300, "Hovered swords do not show their team (" + twoLines + " dark pixels)");
+        }
+        Check(GmParser.TryParseTeam("900|-44", out players, out changes, out unreadable) && map.ApplyFightTeam(players, changes)
+            && OverheadLayer.DescribeTeam(swords, swords.Teams[0]).Text == "Alice(50)", "Gt- did not remove the fighter from the overhead");
+        using (Bitmap shorter = Render(view, "bot-rendu-epees-survol-un"))
+        {
+            oneLine = Dark(shorter) - plain;
+            Check(oneLine > 150 && oneLine < twoLines, "The overhead of the swords did not shrink with its team (" + oneLine + " / " + twoLines + ")");
+        }
+        view.Move(middle(flags[1]));
+        flags = view.GetActorVisualStates().Where(state => state.Entity is FightSwordsActor).OrderBy(state => state.MemberIndex).ToArray();
+        Check(flags[1].IsHovered && !flags[0].IsHovered, "Moving to the second sword kept the first one hovered");
+
+        // Échelle : ScaleFor suit OverHeadHandler.addOverHeadItem (constante sous 100 %, celle de la carte au-delà).
+        Check(OverheadLayer.ScaleFor(.5f) == 1f && OverheadLayer.ScaleFor(1f) == 1f && OverheadLayer.ScaleFor(1.5f) == 1.5f && OverheadLayer.ScaleFor(float.NaN) == 1f
+            && OverheadLayer.ScaleFor(float.PositiveInfinity) == 1f, "ScaleFor differs from the client rule");
+        Check(OverheadLayer.Scaled(new Size(10, 7), 1.5f) == new Size(15, 11) && OverheadLayer.Scaled(new Size(10, 7), 1f) == new Size(10, 7), "Scaled size is wrong");
+        using (var small = new Bitmap(400, 200))
+        using (var large = new Bitmap(400, 200))
+        {
+            Size size;
+            using (Graphics graphics = Graphics.FromImage(small))
+            {
+                graphics.Clear(Color.White);
+                size = OverheadLayer.Measure(graphics, first);
+                OverheadLayer.Draw(graphics, first, new Point(10, 10), size, 1f, null);
+            }
+            using (Graphics graphics = Graphics.FromImage(large))
+            {
+                graphics.Clear(Color.White);
+                OverheadLayer.Draw(graphics, first, new Point(10, 10), size, 2f, null);
+                // La transformation est rendue : un dessin suivant reste à l'échelle 1.
+                Check(graphics.Transform.Elements[0] == 1f && graphics.Transform.Elements[4] == 0f, "Draw left its transform on the graphics");
+            }
+            int at1 = Count(small, c => c.R < 200), at2 = Count(large, c => c.R < 200);
+            Check(at1 > size.Width * size.Height / 2 && at2 > at1 * 3 && at2 < at1 * 5, "An overhead drawn at scale 2 is not four times as large (" + at1 + " → " + at2 + ")");
+            Check(large.GetPixel(10 + size.Width * 2 - 6, 10 + size.Height).R < 200 && small.GetPixel(10 + size.Width * 2 - 6, 10 + size.Height).R > 240,
+                "The scaled overhead does not reach twice its width");
+        }
+
+        // Dans la vue : agrandie, la surtête de l'épée survolée couvre plus d'écran ; réduite, autant qu'à 100 %.
+        var scales = new List<float>();
+        Func<double, string, int> hoveredDark = (factor, name) =>
+        {
+            view.Fit();
+            if (factor != 1) view.ZoomAt(factor, middle(view.GetActorVisualStates().First(state => state.Entity is FightSwordsActor && state.MemberIndex == 0)));
+            scales.Add(view.OverheadScale);
+            view.Move(new Point(1, 1));
+            Render(view, name + "-vide").Dispose();
+            UserMapControl.ActorVisualState flag = view.GetActorVisualStates().First(state => state.Entity is FightSwordsActor && state.MemberIndex == 0);
+            int without;
+            using (Bitmap before = Render(view, name + "-sans")) without = Dark(before);
+            view.Move(middle(flag));
+            using (Bitmap after = Render(view, name)) return Dark(after) - without;
+        };
+        int normal = hoveredDark(1, "bot-rendu-epees-100"), reduced = hoveredDark(.5, "bot-rendu-epees-50"), enlarged = hoveredDark(2, "bot-rendu-epees-200");
+        Check(normal > 150 && reduced > 150 && enlarged > 150, "Swords overhead missing at one zoom (" + reduced + " / " + normal + " / " + enlarged + ")");
+        float scaleAt1 = scales[0], scaleAtHalf = scales[1], scaleAt2 = scales[2];
+        Check(scaleAt1 >= 1f && scaleAtHalf >= 1f && scaleAtHalf <= scaleAt1 && scaleAt2 > scaleAt1 * 1.5f, "OverheadScale of the view does not follow its zoom: " + string.Join(" / ", scales));
+        double expected = Math.Pow(scaleAt2 / scaleAt1, 2), low = Math.Pow(scaleAtHalf / scaleAt1, 2);
+        Check(enlarged > normal * expected * .6 && enlarged < normal * expected * 1.5, "Zoomed overhead does not grow with the map (" + normal + " → " + enlarged + ", attendu × " + expected.ToString("0.##") + ")");
+        Check(reduced > normal * low * .6 && reduced < normal * low * 1.5, "Reduced overhead does not follow the client rule (" + normal + " → " + reduced + ", attendu × " + low.ToString("0.##") + ")");
+        view.Fit();
+        view.Move(new Point(1, 1));
+        map.RemoveFightSwords(900);
+        Check(!view.GetActorVisualStates().Any(state => state.Entity is FightSwordsActor) && view.HoveredActor == null, "Removed swords are still drawn or hovered");
     }
 
     private static void Run()
@@ -382,6 +515,8 @@ internal static class BotActorRenderSmoke
                 clock = start + timing.Total + 1;
                 walking = view.GetActorVisualState(43);
                 Check(!walking.IsMoving && walking.Animation == "static", "Finished movement did not return to the static pose");
+
+                SwordsAndScale(map, view);
             }
         }
     }

@@ -406,6 +406,8 @@ namespace Outil_Azur_complet.Bot.Controls
         [Browsable(false)]
         public MapView EffectView => effectView;
         internal float ViewScale => viewScale;
+        /// <summary>Échelle des surtêtes à l'échelle courante de la carte (<see cref="OverheadLayer.ScaleFor"/>) : 1 jusqu'à 100 %, celle de la carte au-delà.</summary>
+        public float OverheadScale => OverheadLayer.ScaleFor(viewScale);
         internal PointF ViewOrigin => origin;
         internal ActorSprites Sprites => sprites;
 

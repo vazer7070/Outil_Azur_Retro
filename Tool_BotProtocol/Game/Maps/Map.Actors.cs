@@ -148,6 +148,32 @@ namespace Tool_BotProtocol.Game.Maps
             if (replaced) ActorUpdated?.Invoke(swords); else ActorAdded?.Invoke(swords);
         }
 
+        /// <summary>
+        /// Applique un <c>Gt</c> (<see cref="GmParser.TryParseTeam"/>) : combattants ajoutés ou retirés de l'équipe
+        /// <paramref name="teamId"/> d'un combat de la carte, puis <see cref="ActorUpdated"/> pour ses épées si quelque chose a
+        /// changé. Faux si aucune épée de la carte ne porte cette équipe (le client ignore alors le paquet).
+        /// </summary>
+        public bool ApplyFightTeam(long teamId, IEnumerable<GmParser.TeamChange> changes)
+        {
+            if (fightSwords == null) return false;
+            FightSwordsActor swords = null; FightTeamFlag team = null;
+            foreach (FightSwordsActor candidate in fightSwords.Values)
+            {
+                team = candidate?.Team(teamId);
+                if (team != null) { swords = candidate; break; }
+            }
+            if (team == null) return false;
+            bool changed = false;
+            foreach (GmParser.TeamChange change in changes ?? Enumerable.Empty<GmParser.TeamChange>())
+            {
+                if (change == null) continue;
+                if (change.IsAdded) { team.SetMember(change.Member); changed = true; }
+                else changed |= team.RemoveMember(change.RemovedId);
+            }
+            if (changed) ActorUpdated?.Invoke(swords);
+            return true;
+        }
+
         public bool RemoveFightSwords(long fightId)
         {
             if (fightSwords == null || !fightSwords.TryRemove(fightId, out FightSwordsActor removed)) return false;

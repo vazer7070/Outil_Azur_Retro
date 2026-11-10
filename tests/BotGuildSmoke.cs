@@ -19,6 +19,7 @@ using Outil_Azur_complet.Bot.Panels;
 using Tool_BotProtocol.Config;
 using Tool_BotProtocol.Frames.Messages;
 using Tool_BotProtocol.Game.Accounts;
+using Tool_BotProtocol.Game.Alignement;
 using Tool_BotProtocol.Game.Chat;
 using Tool_BotProtocol.Game.Data;
 using Tool_BotProtocol.Game.Exchanges;
@@ -111,6 +112,103 @@ internal static class BotGuildSmoke
         while (value > 0) { text.Insert(0, digits[(int)(value % 36)]); value /= 36; }
         return text.ToString();
     }
+    /// <summary>
+    /// Lot X37 : noms des percepteurs (<c>names.xml</c> synthétique : prénoms <c>NF.f</c>, noms <c>NF.n</c>, indexés par les deux
+    /// identifiants en base 36 comme <c>getFullNameText</c>) dans la guilde, sur la carte et dans les alertes, puis combattants
+    /// des équipes d'un combat de la carte (<c>Gt</c>), et camp de la sous-zone lu de <c>al</c> / <c>am</c>.
+    /// </summary>
+    private static void CollectorNamesAndTeams(string lang, Accounts account, Socket peer, GuildActions guild, List<string> alerts, ConcurrentQueue<string> logs)
+    {
+        Map map = account.Game.Map;
+        var collector = map.GetActor(70) as CollectorActor;
+        Check(collector != null && collector.FirstNameId == 10 && collector.LastNameId == 11, "Synthetic collector is missing from the map");
+        // Sans names.xml : identifiants, comme avant.
+        Check(!LangData.Names.IsLoaded && LangData.Names.FullName(10, 11) == null && GuildTexts.CollectorName(10, 11) == "Percepteur 10-11"
+            && GuildTexts.CollectorFullName("a,b") == null && collector.FullName == null && collector.DisplayName == "Percepteur de Guilde fictive",
+            "Collector names differ without names.xml");
+
+        Lang(lang, "names.xml", "names", "<entree table=\"NF.f\" id=\"10\" valeur=\"Aldo\" />\n<entree table=\"NF.f\" id=\"12\" valeur=\"Brune\" />\n"
+            + "<entree table=\"NF.n\" id=\"11\" valeur=\"Fictif\" />");
+        Lang(lang, "maps.xml", "maps", "<carte id=\"900092\" x=\"2\" y=\"-4\" sousZone=\"7\" />\n<sousZone id=\"7\" nom=\"Sous-zone fictive\" zone=\"1\" />");
+        Check(LangData.Load(lang) == 4, "names.xml and maps.xml were not loaded");
+        try
+        {
+            Check(LangData.Names.IsLoaded && LangData.Names.FirstName(10) == "Aldo" && LangData.Names.LastName(11) == "Fictif" && LangData.Names.FirstName(99) == null
+                && LangData.Names.FullName(10, 11) == "Aldo Fictif" && LangData.Names.FullName(12, 13) == null && LangData.Names.FullName(10, 99) == null, "names.xml is not read");
+            Check(GuildTexts.CollectorName(10, 11) == "Aldo Fictif" && GuildTexts.CollectorName(12, 13) == "Percepteur 12-13", "CollectorName does not use names.xml or lost its fallback");
+            Check(GuildTexts.CollectorFullName("a,b") == "Aldo Fictif" && GuildTexts.CollectorFullName("A,B") == "Aldo Fictif" && GuildTexts.CollectorFullName("a") == null
+                && GuildTexts.CollectorFullName("a,?") == null && GuildTexts.CollectorFullName(",") == null && GuildTexts.CollectorFullName(null) == null
+                && GuildTexts.CollectorFullName("c,d") == null, "CollectorFullName does not read two base 36 identifiers like getFullNameText");
+            Check(collector.FullName == "Aldo Fictif" && collector.DisplayName == "Aldo Fictif", "The collector of the map does not carry its client name");
+            Feed(account, Collectors);
+            Check(guild.Guild.FindCollector(71).Name == "Aldo Fictif" && guild.Guild.FindCollector(82).Name == "Percepteur 12-13", "gITM rows do not use names.xml");
+            Feed(account, "gITM");
+            int before = alerts.Count;
+            Feed(account, "gAAa,b|50|2|-4"); Feed(account, "gTSa,b|900092|2|-4|Poseur fictif");
+            Check(alerts.Count == before + 1 && alerts[before].Contains("Aldo Fictif") && Chat(account, ChatMessageKind.Info, "Aldo Fictif a été posé"), "gA / gT do not name the collector");
+
+            // Sous-zone de la carte : inconnue tant que al ne la cite pas, puis son camp, changé par am, retiré de la liste par al.
+            AlignmentActions alignment = account.Game.Interactions.Alignment;
+            Check(alignment.SubAreaSideOfMap(900092) == null && alignment.SubAreaSideOfMap(0) == null && alignment.SubAreaSideOfMap(123456) == null, "A sub-area side is known before al");
+            Feed(account, "al|7;2|8;1");
+            Check(alignment.SubAreaSideOfMap(900092) == 2, "al did not give the side of the sub-area of the map");
+            Feed(account, "am7|-1|1");
+            Check(alignment.SubAreaSideOfMap(900092) == -1, "am did not change the side of the sub-area of the map");
+            Feed(account, "al|8;1");
+            Check(alignment.SubAreaSideOfMap(900092) == null, "A sub-area absent from al kept a side");
+
+            // Gc+ pose les épées, Gt nomme les combattants de chaque équipe : joueur, monstres (modèles), percepteur (base 36).
+            var updated = new List<MapActor>(); Action<MapActor> onUpdate = updated.Add;
+            map.ActorUpdated += onUpdate;
+            try
+            {
+                Feed(account, "Gc+900;5|900;4;0;-1|70;5;3;-1"); Feed(account, "Gc+901;4|901;6;0;1|-7;7;1;-1");
+                FightSwordsActor siege = map.FightSwords[900], hunt = map.FightSwords[901];
+                Check(siege.Team(900).MemberCount == 0 && siege.Team(900).MembersText == string.Empty && siege.Team(70).TotalLevel == 0 && siege.Team(12) == null, "Teams are not empty before Gt");
+                updated.Clear();
+                Feed(account, "Gt900|+77;Ami fictif;50"); Feed(account, "Gt70|+70;a,b;30");
+                Check(updated.Count == 2 && updated.All(actor => ReferenceEquals(actor, siege)), "Gt did not raise ActorUpdated for the swords of its fight");
+                FightTeamMember attacker = siege.Team(900).Members.Single(), defender = siege.Team(70).Members.Single();
+                Check(attacker.Id == "77" && attacker.Name == "Ami fictif" && attacker.Level == 50 && attacker.Kind == FightTeamMemberKind.Player && attacker.Line == "Ami fictif(50)",
+                    "A player of Gt was not read");
+                Check(defender.Kind == FightTeamMemberKind.Collector && defender.Name == "Aldo Fictif" && defender.RawName == "a,b" && siege.Team(70).MembersText == "Aldo Fictif(30)",
+                    "A collector of Gt is not named like getFullNameText: " + siege.Team(70).MembersText);
+                // Plusieurs combattants dans un paquet (format du client) ; StarLoco en envoie un par paquet.
+                Feed(account, "Gt-7|+-1;101;5|+-2;102;7"); Feed(account, "Gt901|+42;Personnage de test;25");
+                FightTeamFlag monsters = hunt.Team(-7);
+                Check(monsters.MemberCount == 2 && monsters.Members.All(member => member.Kind == FightTeamMemberKind.Monster) && monsters.TotalLevel == 12
+                    && monsters.Members[0].Name == Tool_BotProtocol.Game.Monstres.Monstres.ResolveName(101)
+                    && monsters.MembersText == monsters.Members[0].Name + "(5)\n" + monsters.Members[1].Name + "(7)", "Monsters of Gt were not read: " + monsters.MembersText);
+                // Même identifiant : remplacé à sa place (Team.addPlayer) ; « - » retire (Team.removePlayer), inconnu sans effet.
+                Feed(account, "Gt-7|+-1;101;6");
+                Check(monsters.MemberCount == 2 && monsters.Members[0].LevelText == "6" && monsters.TotalLevel == 13, "The same fighter was added twice");
+                updated.Clear();
+                Feed(account, "Gt-7|--2;102;7"); Feed(account, "Gt-7|-99");
+                Check(monsters.MemberCount == 1 && monsters.Members[0].Id == "-1" && updated.Count == 1, "Gt- did not remove the fighter, or an unknown one raised an update");
+                // Collecteur hors de names_fr (StarLoco convertit deux fois ses identifiants dans Gt) : libellé générique, jamais « undefined ».
+                Feed(account, "Gt70|+70;zz,zz;30");
+                Check(siege.Team(70).Members.Single().Name == "Percepteur", "A collector outside names_fr is not shown as Percepteur");
+
+                // Mal formés ou sans épées : journalisés, jamais fatals, état inchangé.
+                int dangers = logs.Count(entry => entry.Contains("illisible"));
+                foreach (string broken in new[] { "Gt", "Gtx|+1;Nom;3", "Gt|+1;Nom;3", "Gt901|", "Gt901|+", "Gt901|+5", "Gt901|+5;Nom", "Gt901|?5;Nom;3", "Gt901|;", "Gt12345|+1;Nom;3", "Gt901||" })
+                    Feed(account, broken);
+                Check(hunt.Team(901).MemberCount == 1 && monsters.MemberCount == 1 && logs.Count(entry => entry.Contains("illisible")) > dangers, "Malformed Gt packets changed a team or were not logged");
+                Check(!logs.Any(entry => entry.Contains("Paquet Gt non appliqué")), "A Gt packet threw");
+                Feed(account, "Gc-901"); Feed(account, "Gt901|+5;Nom;3");
+                Check(!map.FightSwords.ContainsKey(901) && hunt.Team(901).MemberCount == 1, "Gt after Gc- was applied to removed swords");
+                Feed(account, "Gc-900");
+            }
+            finally { map.ActorUpdated -= onUpdate; }
+            NoPacket(peer, "Names, sub-areas or teams sent a packet");
+        }
+        finally
+        {
+            File.Delete(Path.Combine(lang, "names.xml")); File.Delete(Path.Combine(lang, "maps.xml"));
+            Check(LangData.Load(lang) == 2 && !LangData.Names.IsLoaded, "Synthetic texts were not restored");
+        }
+    }
+
     private static void Lang(string folder, string file, string family, string body) =>
         File.WriteAllText(Path.Combine(folder, file), "<?xml version='1.0' encoding='utf-8'?>\n<BotLang famille=\"" + family + "\" langue=\"fr\" version=\"1\" source=\"" + family + "_fr_1.swf\">\n" + body + "\n</BotLang>\n", new UTF8Encoding(false));
 
@@ -369,6 +467,8 @@ internal static class BotGuildSmoke
                     Check(Sent(guild.TeleportToPaddockAsync(900092)) && Read(peer) == "gf900092" && guild.LastMessage.Contains("9035"), "Teleport to a paddock does not send gf<map>");
                     Check(!Sent(guild.TeleportToPaddockAsync(900094)) && guild.LastMessage.Contains("gIF"), "A paddock outside the list was accepted");
                     NoPacket(peer, "A refused teleport reached the server");
+                    CollectorNamesAndTeams(lang, account, peer, guild, alerts, logs);
+
                     // Paquets mal formés : journalisés comme illisibles au besoin, jamais propagés (le handler n'attrape aucune exception).
                     int before = logs.Count(entry => entry.Contains("illisible ignoré :"));
                     foreach (string broken in new[] { "gS", "gS|", "gIG", "gIG1|2", "gIM", "gIMx", "gIB1|2", "gIT", "gITM", "gITMx", "gITp", "gITp+zz", "gITP+", "gIF", "gIH", "gJ", "gJE", "gJEz",
