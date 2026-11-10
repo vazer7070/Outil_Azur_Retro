@@ -707,6 +707,28 @@ namespace Tool_BotProtocol.Game.Data
             public static int? Color(int id) => Int(Attribute("titles", "titre", Key(id), "couleur"));
         }
 
+        /// <summary>
+        /// Prénoms et noms des percepteurs (<c>names_fr</c> : <c>NF.f</c>, <c>NF.n</c>), que le client indexe par les deux
+        /// identifiants d'un percepteur (<c>getFirstnameText</c>, <c>getNameText</c>).
+        /// </summary>
+        public static class Names
+        {
+            public static bool IsLoaded => LangData.IsLoaded("names");
+            /// <summary>Prénom <c>NF.f[id]</c>, ou <c>null</c> hors de la table.</summary>
+            public static string FirstName(int id) => Attribute("names", "NF.f", Key(id), "valeur");
+            /// <summary>Nom <c>NF.n[id]</c>, ou <c>null</c> hors de la table.</summary>
+            public static string LastName(int id) => Attribute("names", "NF.n", Key(id), "valeur");
+            /// <summary>
+            /// <c>getFullNameText</c> : « prénom nom ». <c>null</c> quand l'un des deux manque (famille non chargée, identifiant
+            /// hors de la table), là où le client écrirait « undefined ».
+            /// </summary>
+            public static string FullName(int firstNameId, int lastNameId)
+            {
+                string first = FirstName(firstNameId), last = LastName(lastNameId);
+                return string.IsNullOrEmpty(first) || string.IsNullOrEmpty(last) ? null : first + " " + last;
+            }
+        }
+
         /// <summary>Quêtes (<c>quests_fr</c> : <c>Q.q</c> noms, <c>Q.s</c> étapes, <c>Q.o</c> objectifs, <c>Q.t</c> modèles d'objectif).</summary>
         public static class Quest
         {

@@ -148,11 +148,29 @@ namespace Tool_BotProtocol.Game.Guildes
         }
 
         /// <summary>
-        /// Nom d'un percepteur : le client compose prénom et nom depuis <c>names_fr</c> (<c>getFullNameText</c>), famille que le lot D3
-        /// n'exporte pas ; le bot montre les deux identifiants.
+        /// Nom d'un percepteur : « prénom nom » de <c>names_fr</c> (<c>getFullNameText</c>, <c>names.xml</c>) ; sans la famille ou
+        /// hors de ses tables, les deux identifiants (« Percepteur 3-12 »).
         /// </summary>
-        public static string CollectorName(int firstNameId, int lastNameId) =>
-            "Percepteur " + firstNameId.ToString(CultureInfo.InvariantCulture) + "-" + lastNameId.ToString(CultureInfo.InvariantCulture);
+        public static string CollectorName(int firstNameId, int lastNameId)
+        {
+            string name = null;
+            try { name = LangData.Names.FullName(firstNameId, lastNameId); }
+            catch (Exception) { /* Table illisible : identifiants. */ }
+            return name ?? "Percepteur " + firstNameId.ToString(CultureInfo.InvariantCulture) + "-" + lastNameId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Nom d'un percepteur depuis le champ <c>&lt;prénom&gt;,&lt;nom&gt;</c> d'un paquet, lu comme <c>getFullNameText</c> : deux
+        /// identifiants en base 36. <c>null</c> si le champ est illisible ou si l'un des deux sort de <c>names_fr</c>.
+        /// </summary>
+        public static string CollectorFullName(string ids)
+        {
+            string[] parts = (ids ?? string.Empty).Split(',');
+            if (parts.Length < 2 || !TryBase36(parts[0], out long first) || !TryBase36(parts[1], out long last)) return null;
+            if (first < 0 || last < 0 || first > int.MaxValue || last > int.MaxValue) return null;
+            try { return LangData.Names.FullName((int)first, (int)last); }
+            catch (Exception) { return null; }
+        }
 
         /// <summary>« Nom de la carte (x, y) » comme <c>r8.position</c> du client, avec les coordonnées de <c>maps_fr</c> ou celles transmises.</summary>
         public static string Position(int mapId, int? x, int? y)

@@ -53,6 +53,19 @@ namespace Tool_BotProtocol.Game.Alignement
         public IReadOnlyDictionary<int, int> ZoneSides { get { lock (sync) return new Dictionary<int, int>(zoneSides); } }
         /// <summary>Camp des zones annoncées par <c>aM</c>.</summary>
         public IReadOnlyDictionary<int, int> AreaSides { get { lock (sync) return new Dictionary<int, int>(areaSides); } }
+        /// <summary>
+        /// Camp de la sous-zone de la carte <paramref name="mapId"/> tel que <c>al</c> / <c>am</c> l'ont annoncé
+        /// (<c>Subareas.getItemAt(Map.subarea).alignment.index</c> du client, qui colore le nom des PNJ) : -1 ou 0 sans
+        /// propriétaire, 1 Bonta, 2 Brâkmar. <c>null</c> si la sous-zone n'est pas dans la liste ou si <c>maps.xml</c> ne la donne pas.
+        /// </summary>
+        public int? SubAreaSideOfMap(int mapId)
+        {
+            int? subArea = null;
+            try { if (mapId > 0 && LangData.IsLoaded("maps")) subArea = LangData.Map.SubAreaId(mapId); }
+            catch (Exception) { /* Table illisible : sous-zone inconnue. */ }
+            if (!subArea.HasValue) return null;
+            lock (sync) return zoneSides.TryGetValue(subArea.Value, out int side) ? side : (int?)null;
+        }
         /// <summary>Camp d'une sous-zone : 0 inconnue ou neutre.</summary>
         public int ZoneSide(int subAreaId) { lock (sync) return zoneSides.TryGetValue(subAreaId, out int side) && side > 0 ? side : 0; }
         /// <summary>Balance mondiale et de la zone courante (<c>Cb</c>) ; <c>null</c> avant la réponse.</summary>

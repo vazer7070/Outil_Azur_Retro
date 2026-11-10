@@ -1,0 +1,407 @@
+<?xml version='1.0' encoding='utf-8'?>
+<BotLang famille="names" langue="fr" version="110" source="names_fr_110.swf">
+<entree table="NF.f" id="1" valeur="Ael" />
+<entree table="NF.f" id="2" valeur="Alarach" />
+<entree table="NF.f" id="3" valeur="Alene" />
+<entree table="NF.f" id="4" valeur="Albino" />
+<entree table="NF.f" id="5" valeur="Arzel" />
+<entree table="NF.f" id="6" valeur="Argento" />
+<entree table="NF.f" id="7" valeur="Azrael" />
+<entree table="NF.f" id="8" valeur="Aube" />
+<entree table="NF.f" id="9" valeur="Armel" />
+<entree table="NF.f" id="10" valeur="Arzhael" />
+<entree table="NF.f" id="11" valeur="Arzurith" />
+<entree table="NF.f" id="12" valeur="Astaroth" />
+<entree table="NF.f" id="13" valeur="Azur" />
+<entree table="NF.f" id="14" valeur="Avaleuh" />
+<entree table="NF.f" id="15" valeur="Berak" />
+<entree table="NF.f" id="16" valeur="Bartoz" />
+<entree table="NF.f" id="17" valeur="Biel" />
+<entree table="NF.f" id="18" valeur="Bilute" />
+<entree table="NF.f" id="19" valeur="Biso" />
+<entree table="NF.f" id="20" valeur="Breval" />
+<entree table="NF.f" id="21" valeur="Bran" />
+<entree table="NF.f" id="22" valeur="Breven" />
+<entree table="NF.f" id="23" valeur="Briac" />
+<entree table="NF.f" id="24" valeur="Barve" />
+<entree table="NF.f" id="25" valeur="Barjo" />
+<entree table="NF.f" id="26" valeur="Brime" />
+<entree table="NF.f" id="27" valeur="Brise" />
+<entree table="NF.f" id="28" valeur="Brume" />
+<entree table="NF.f" id="29" valeur="Bougdich" />
+<entree table="NF.f" id="30" valeur="Bradish" />
+<entree table="NF.f" id="31" valeur="Cado" />
+<entree table="NF.f" id="32" valeur="Calouk" />
+<entree table="NF.f" id="33" valeur="Cade" />
+<entree table="NF.f" id="34" valeur="Chene" />
+<entree table="NF.f" id="35" valeur="Cale" />
+<entree table="NF.f" id="36" valeur="Curno" />
+<entree table="NF.f" id="37" valeur="Couno" />
+<entree table="NF.f" id="38" valeur="Charm" />
+<entree table="NF.f" id="39" valeur="Cole" />
+<entree table="NF.f" id="40" valeur="Dagan" />
+<entree table="NF.f" id="41" valeur="Devi" />
+<entree table="NF.f" id="42" valeur="Dego" />
+<entree table="NF.f" id="43" valeur="Dogmael" />
+<entree table="NF.f" id="44" valeur="Drai" />
+<entree table="NF.f" id="45" valeur="Dan" />
+<entree table="NF.f" id="46" valeur="Drev" />
+<entree table="NF.f" id="47" valeur="Donan" />
+<entree table="NF.f" id="48" valeur="Dreo" />
+<entree table="NF.f" id="49" valeur="Enfle" />
+<entree table="NF.f" id="50" valeur="Efig" />
+<entree table="NF.f" id="51" valeur="Enflam" />
+<entree table="NF.f" id="52" valeur="Ehoam" />
+<entree table="NF.f" id="53" valeur="Eliaz" />
+<entree table="NF.f" id="54" valeur="Elorn" />
+<entree table="NF.f" id="55" valeur="Eno" />
+<entree table="NF.f" id="56" valeur="Aloua" />
+<entree table="NF.f" id="57" valeur="Emilion" />
+<entree table="NF.f" id="58" valeur="Fanch" />
+<entree table="NF.f" id="59" valeur="Fumanchu" />
+<entree table="NF.f" id="60" valeur="Felasson" />
+<entree table="NF.f" id="61" valeur="Felus" />
+<entree table="NF.f" id="62" valeur="Fringo" />
+<entree table="NF.f" id="63" valeur="Fard" />
+<entree table="NF.f" id="64" valeur="Elian" />
+<entree table="NF.f" id="65" valeur="Abul" />
+<entree table="NF.f" id="66" valeur="Johmy" />
+<entree table="NF.f" id="67" valeur="Brian" />
+<entree table="NF.f" id="68" valeur="Prana" />
+<entree table="NF.f" id="69" valeur="Garij" />
+<entree table="NF.f" id="70" valeur="Gin" />
+<entree table="NF.f" id="71" valeur="Gena" />
+<entree table="NF.f" id="72" valeur="Hyze" />
+<entree table="NF.f" id="73" valeur="Remy" />
+<entree table="NF.f" id="74" valeur="Adhamhan " />
+<entree table="NF.f" id="75" valeur="Luam" />
+<entree table="NF.f" id="76" valeur="Maol" />
+<entree table="NF.f" id="77" valeur="Marban" />
+<entree table="NF.f" id="78" valeur="Muriel" />
+<entree table="NF.f" id="79" valeur="Nya" />
+<entree table="NF.f" id="80" valeur="Niahm" />
+<entree table="NF.f" id="81" valeur="Owen" />
+<entree table="NF.f" id="82" valeur="Patrick" />
+<entree table="NF.f" id="83" valeur="Quinn" />
+<entree table="NF.f" id="84" valeur="Rodan" />
+<entree table="NF.f" id="85" valeur="Ryann" />
+<entree table="NF.f" id="86" valeur="Shelly" />
+<entree table="NF.f" id="87" valeur="Torin" />
+<entree table="NF.f" id="88" valeur="Uisdean" />
+<entree table="NF.f" id="89" valeur="Vaughn" />
+<entree table="NF.f" id="90" valeur="Ysolte" />
+<entree table="NF.f" id="91" valeur="Homer" />
+<entree table="NF.f" id="92" valeur="Lucas" />
+<entree table="NF.f" id="93" valeur="Johann" />
+<entree table="NF.f" id="94" valeur="Groholm" />
+<entree table="NF.f" id="95" valeur="Ritheln" />
+<entree table="NF.f" id="96" valeur="Stragon" />
+<entree table="NF.f" id="97" valeur="Perra" />
+<entree table="NF.f" id="98" valeur="Lonan" />
+<entree table="NF.f" id="99" valeur="Escar" />
+<entree table="NF.f" id="100" valeur="Odis" />
+<entree table="NF.f" id="101" valeur="Kreshen" />
+<entree table="NF.f" id="102" valeur="Malo" />
+<entree table="NF.f" id="103" valeur="Mika" />
+<entree table="NF.f" id="104" valeur="Despera" />
+<entree table="NF.f" id="105" valeur="Connan" />
+<entree table="NF.f" id="106" valeur="Innuen" />
+<entree table="NF.f" id="107" valeur="Torna" />
+<entree table="NF.f" id="108" valeur="Shaka" />
+<entree table="NF.f" id="109" valeur="Bushi" />
+<entree table="NF.f" id="110" valeur="Myrmi" />
+<entree table="NF.f" id="111" valeur="Hab" />
+<entree table="NF.f" id="112" valeur="Heb" />
+<entree table="NF.f" id="113" valeur="Juste" />
+<entree table="NF.f" id="115" valeur="Al" />
+<entree table="NF.f" id="116" valeur="John" />
+<entree table="NF.f" id="117" valeur="Hadeen" />
+<entree table="NF.f" id="118" valeur="Jerry" />
+<entree table="NF.f" id="119" valeur="Durian" />
+<entree table="NF.f" id="120" valeur="Ponhey" />
+<entree table="NF.f" id="121" valeur="Elperko" />
+<entree table="NF.f" id="122" valeur="Fluen" />
+<entree table="NF.f" id="123" valeur="Weweweuh" />
+<entree table="NF.f" id="124" valeur="Amoual" />
+<entree table="NF.f" id="125" valeur="Simon" />
+<entree table="NF.f" id="126" valeur="Shato" />
+<entree table="NF.f" id="127" valeur="Roy" />
+<entree table="NF.f" id="128" valeur="Moss" />
+<entree table="NF.f" id="129" valeur="Nhinten" />
+<entree table="NF.f" id="130" valeur="[wait-not-urgent] Eliby" />
+<entree table="NF.f" id="131" valeur="[wait-not-urgent] Atuxe" />
+<entree table="NF.f" id="132" valeur="[wait-not-urgent] Zara" />
+<entree table="NF.f" id="133" valeur="[wait-not-urgent] Hupseu" />
+<entree table="NF.f" id="134" valeur="[wait-not-urgent] Anatole" />
+<entree table="NF.f" id="137" valeur="[wait-not-urgent] Lemoki" />
+<entree table="NF.f" id="138" valeur="[wait-not-urgent] Aweir" />
+<entree table="NF.f" id="139" valeur="[wait-not-urgent] Morlan" />
+<entree table="NF.f" id="140" valeur="[wait-not-urgent] Ireynal" />
+<entree table="NF.f" id="141" valeur="[wait-not-urgent] Alan" />
+<entree table="NF.f" id="142" valeur="[wait-not-urgent] Elmo" />
+<entree table="NF.f" id="143" valeur="[wait-not-urgent] Ronal" />
+<entree table="NF.f" id="144" valeur="[wait-not-urgent] Leonar" />
+<entree table="NF.f" id="145" valeur="[wait-not-urgent] Ezra" />
+<entree table="NF.f" id="146" valeur="[wait-not-urgent] Segundo-Perrio" />
+<entree table="NF.f" id="147" valeur="[wait-not-urgent] Pyrami" />
+<entree table="NF.f" id="148" valeur="[wait-not-urgent] Marina" />
+<entree table="NF.f" id="149" valeur="[wait-not-urgent] Prizdeju" />
+<entree table="NF.f" id="150" valeur="[wait-not-urgent] Rafi-Siona" />
+<entree table="NF.f" id="151" valeur="[wait-not-urgent] Ellabon" />
+<entree table="NF.f" id="152" valeur="[wait-not-urgent] Akolla" />
+<entree table="NF.f" id="153" valeur="[wait-not-urgent] Licar" />
+<entree table="NF.f" id="154" valeur="[wait-not-urgent] Bermu" />
+<entree table="NF.n" id="1" valeur="Do'Anister" />
+<entree table="NF.n" id="2" valeur="Do'Arago" />
+<entree table="NF.n" id="3" valeur="Do'Arlock" />
+<entree table="NF.n" id="4" valeur="Do'Arlisto" />
+<entree table="NF.n" id="5" valeur="Do'Brole" />
+<entree table="NF.n" id="6" valeur="Do'Bradiga" />
+<entree table="NF.n" id="7" valeur="Do'Bresilla" />
+<entree table="NF.n" id="8" valeur="Do'Barilla" />
+<entree table="NF.n" id="9" valeur="Do'Biach" />
+<entree table="NF.n" id="10" valeur="Do'Brech" />
+<entree table="NF.n" id="11" valeur="Do'Conal" />
+<entree table="NF.n" id="12" valeur="Do'Crado" />
+<entree table="NF.n" id="13" valeur="Do'Couch" />
+<entree table="NF.n" id="14" valeur="Do'Catseille" />
+<entree table="NF.n" id="15" valeur="Do'Do" />
+<entree table="NF.n" id="16" valeur="Do'Drol" />
+<entree table="NF.n" id="17" valeur="Do'Drop" />
+<entree table="NF.n" id="18" valeur="Do'Drasse" />
+<entree table="NF.n" id="19" valeur="Do'Ecou" />
+<entree table="NF.n" id="20" valeur="Do'Ert" />
+<entree table="NF.n" id="21" valeur="Do'Ermir" />
+<entree table="NF.n" id="22" valeur="Do'Ersa" />
+<entree table="NF.n" id="23" valeur="Do'Rlote" />
+<entree table="NF.n" id="24" valeur="Do'Sile" />
+<entree table="NF.n" id="25" valeur="Do'Set" />
+<entree table="NF.n" id="26" valeur="Do'Te" />
+<entree table="NF.n" id="27" valeur="Do'Rale" />
+<entree table="NF.n" id="28" valeur="Do'Mine" />
+<entree table="NF.n" id="29" valeur="Do'Nez" />
+<entree table="NF.n" id="30" valeur="Do'Slot" />
+<entree table="NF.n" id="31" valeur="Do'Uvre" />
+<entree table="NF.n" id="32" valeur="Do'Nasty" />
+<entree table="NF.n" id="33" valeur="Do'Lard" />
+<entree table="NF.n" id="34" valeur="Do'Maine" />
+<entree table="NF.n" id="35" valeur="Do'llasstonuniversimpitoyable" />
+<entree table="NF.n" id="36" valeur="Do'Trakisse" />
+<entree table="NF.n" id="37" valeur="Do'Uche" />
+<entree table="NF.n" id="38" valeur="Do'Minikniknik" />
+<entree table="NF.n" id="39" valeur="Do'Hors" />
+<entree table="NF.n" id="40" valeur="Do'Ignal" />
+<entree table="NF.n" id="41" valeur="Do'Iris" />
+<entree table="NF.n" id="42" valeur="Do'Bey" />
+<entree table="NF.n" id="43" valeur="Do'It" />
+<entree table="NF.n" id="44" valeur="Do'Nalds" />
+<entree table="NF.n" id="45" valeur="Do'Ouhanier" />
+<entree table="NF.n" id="46" valeur="Do'Rdhiner" />
+<entree table="NF.n" id="47" valeur="Do'Rigin" />
+<entree table="NF.n" id="48" valeur="Do'Fusse" />
+<entree table="NF.n" id="49" valeur="Do'Ku" />
+<entree table="NF.n" id="50" valeur="Do'Kuman" />
+<entree table="NF.n" id="51" valeur="Do'Ju" />
+<entree table="NF.n" id="52" valeur="Do'Micyl" />
+<entree table="NF.n" id="53" valeur="Do'Wemi" />
+<entree table="NF.n" id="54" valeur="Do'Jaki" />
+<entree table="NF.n" id="55" valeur="Do'Jhaal" />
+<entree table="NF.n" id="56" valeur="Do'J'ho" />
+<entree table="NF.n" id="57" valeur="Do'Ien" />
+<entree table="NF.n" id="58" valeur="Do'Igter" />
+<entree table="NF.n" id="59" valeur="Do'Izdore" />
+<entree table="NF.n" id="60" valeur="Do'Izluf" />
+<entree table="NF.n" id="61" valeur="Do'Jood" />
+<entree table="NF.n" id="62" valeur="Do'Rien" />
+<entree table="NF.n" id="63" valeur="Do'Radrim" />
+<entree table="NF.n" id="64" valeur="Do'Kthor" />
+<entree table="NF.n" id="65" valeur="Do'Ktrin" />
+<entree table="NF.n" id="66" valeur="Do'Rage" />
+<entree table="NF.n" id="67" valeur="Do'Gmatic" />
+<entree table="NF.n" id="68" valeur="Do'Tre" />
+<entree table="NF.n" id="69" valeur="Do'Du" />
+<entree table="NF.n" id="70" valeur="Do'Deline" />
+<entree table="NF.n" id="71" valeur="Do'Mino" />
+<entree table="NF.n" id="72" valeur="Do'Maje" />
+<entree table="NF.n" id="73" valeur="Do'Paje" />
+<entree table="NF.n" id="74" valeur="Do'Rmyr" />
+<entree table="NF.n" id="75" valeur="Do'Rifor" />
+<entree table="NF.n" id="76" valeur="Do'Scier" />
+<entree table="NF.n" id="77" valeur="Do'Nut" />
+<entree table="NF.n" id="78" valeur="Do'Yen" />
+<entree table="NF.n" id="79" valeur="Do'Tan'Hanenpor Tlevan" />
+<entree table="NF.n" id="80" valeur="Do'Ptif" />
+<entree table="NF.n" id="81" valeur="Do'Rateur" />
+<entree table="NF.n" id="82" valeur="Do'Trafer" />
+<entree table="NF.n" id="83" valeur="Do'Zer" />
+<entree table="NF.n" id="84" valeur="Do'Ledesjeunes" />
+<entree table="NF.n" id="85" valeur="Do'Lly" />
+<entree table="NF.n" id="86" valeur="Do'Llipran" />
+<entree table="NF.n" id="87" valeur="Do'Sila" />
+<entree table="NF.n" id="88" valeur="Do'Pital" />
+<entree table="NF.n" id="89" valeur="Do'Gure" />
+<entree table="NF.n" id="90" valeur="Do'Lorie" />
+<entree table="NF.n" id="91" valeur="Do'Xal" />
+<entree table="NF.n" id="92" valeur="Do'Rsal" />
+<entree table="NF.n" id="93" valeur="Do'Wningstrit" />
+<entree table="NF.n" id="94" valeur="Do'Xyjane" />
+<entree table="NF.n" id="95" valeur="Do'Dendron" />
+<entree table="NF.n" id="96" valeur="Do'Suruyo" />
+<entree table="NF.n" id="97" valeur="Do'Komademo" />
+<entree table="NF.n" id="98" valeur="Do'Peul" />
+<entree table="NF.n" id="99" valeur="Do'Rdur" />
+<entree table="NF.n" id="100" valeur="Do'Nnerstags" />
+<entree table="NF.n" id="101" valeur="Do'Lmenhir" />
+<entree table="NF.n" id="102" valeur="Do'Lchevita" />
+<entree table="NF.n" id="103" valeur="Do'Cil" />
+<entree table="NF.n" id="104" valeur="Do'Bscur" />
+<entree table="NF.n" id="105" valeur="Do'Zone" />
+<entree table="NF.n" id="106" valeur="Do'Tary" />
+<entree table="NF.n" id="107" valeur="Do'Live" />
+<entree table="NF.n" id="108" valeur="Do'Faim" />
+<entree table="NF.n" id="109" valeur="Do'Ostruch" />
+<entree table="NF.n" id="110" valeur="Da'Da" />
+<entree table="NF.n" id="111" valeur="Do'DenLion" />
+<entree table="NF.n" id="112" valeur="Do'Decaedre" />
+<entree table="NF.n" id="113" valeur="Do'Maccione" />
+<entree table="NF.n" id="114" valeur="Do'Berman" />
+<entree table="NF.n" id="115" valeur="Do'Lores" />
+<entree table="NF.n" id="116" valeur="Do'Lorean" />
+<entree table="NF.n" id="117" valeur="Do'Pler" />
+<entree table="NF.n" id="118" valeur="Do'Ndaine" />
+<entree table="NF.n" id="119" valeur="Do'Nequay Quong" />
+<entree table="NF.n" id="120" valeur="Do'Nkerk" />
+<entree table="NF.n" id="121" valeur="Do'Nzelle" />
+<entree table="NF.n" id="122" valeur="Do'Rothy" />
+<entree table="NF.n" id="123" valeur="Do'Sage" />
+<entree table="NF.n" id="124" valeur="Do'TeuKlir" />
+<entree table="NF.n" id="125" valeur="Do'Teukomm" />
+<entree table="NF.n" id="126" valeur="Do'Uble Seroset" />
+<entree table="NF.n" id="127" valeur="Do'Uglas" />
+<entree table="NF.n" id="128" valeur="Do'Tobbus" />
+<entree table="NF.n" id="129" valeur="Do'Uat Defee" />
+<entree table="NF.n" id="130" valeur="Do'Mdompa" />
+<entree table="NF.n" id="131" valeur="Do'Ordie" />
+<entree table="NF.n" id="132" valeur="Do'Yuluvmi" />
+<entree table="NF.n" id="133" valeur="Do'Waileu" />
+<entree table="NF.n" id="134" valeur="Do'Loop" />
+<entree table="NF.n" id="135" valeur="Do'Noharm" />
+<entree table="NF.n" id="136" valeur="Do'Noteat" />
+<entree table="NF.n" id="137" valeur="Do'Yenewit" />
+<entree table="NF.n" id="138" valeur="Do'Ktorahouz" />
+<entree table="NF.n" id="139" valeur="Do'Como" />
+<entree table="NF.n" id="140" valeur="Do'Ktordjekil" />
+<entree table="NF.n" id="141" valeur="Do'Dge" />
+<entree table="NF.n" id="142" valeur="Do'Lby" />
+<entree table="NF.n" id="143" valeur="Do'Labrosaurus" />
+<entree table="NF.n" id="144" valeur="Do'Lapex" />
+<entree table="NF.n" id="145" valeur="Do'Jinshi" />
+<entree table="NF.n" id="146" valeur="Do'Ge" />
+<entree table="NF.n" id="147" valeur="Do'Njon" />
+<entree table="NF.n" id="148" valeur="Do'Necamillau" />
+<entree table="NF.n" id="149" valeur="Do'Oume" />
+<entree table="NF.n" id="150" valeur="Do'Gon" />
+<entree table="NF.n" id="151" valeur="Do'Uble Elis" />
+<entree table="NF.n" id="152" valeur="Do'Udou" />
+<entree table="NF.n" id="153" valeur="Do'Vepaix Achneutre" />
+<entree table="NF.n" id="154" valeur="Do'Xograf" />
+<entree table="NF.n" id="155" valeur="Do'Wnbeat" />
+<entree table="NF.n" id="156" valeur="Do'Na" />
+<entree table="NF.n" id="157" valeur="Do'Uzen" />
+<entree table="NF.n" id="158" valeur="Do'Dodidon" />
+<entree table="NF.n" id="159" valeur="Do'Bad" />
+<entree table="NF.n" id="160" valeur="Do'Jo" />
+<entree table="NF.n" id="161" valeur="Do'Lomite" />
+<entree table="NF.n" id="162" valeur="Do'Triche" />
+<entree table="NF.n" id="163" valeur="Do'Dela" />
+<entree table="NF.n" id="164" valeur="Do'Diotel" />
+<entree table="NF.n" id="165" valeur="Do'Gust" />
+<entree table="NF.n" id="166" valeur="Do'Rorboreal" />
+<entree table="NF.n" id="167" valeur="Do'Thomat" />
+<entree table="NF.n" id="168" valeur="Do'Thone" />
+<entree table="NF.n" id="169" valeur="Do'Vergnat" />
+<entree table="NF.n" id="170" valeur="Do'Neal" />
+<entree table="NF.n" id="171" valeur="Do'Biwan" />
+<entree table="NF.n" id="172" valeur="Do'Bjectifnul" />
+<entree table="NF.n" id="173" valeur="Do'Bol" />
+<entree table="NF.n" id="174" valeur="Do'Belisk" />
+<entree table="NF.n" id="175" valeur="Do'Sean" />
+<entree table="NF.n" id="176" valeur="Do'Ctet" />
+<entree table="NF.n" id="177" valeur="Do'Fenbak" />
+<entree table="NF.n" id="178" valeur="Do'Ndine" />
+<entree table="NF.n" id="179" valeur="Do'Laf" />
+<entree table="NF.n" id="180" valeur="Do'Lympe" />
+<entree table="NF.n" id="181" valeur="Do'Mega" />
+<entree table="NF.n" id="182" valeur="Do'Doush" />
+<entree table="NF.n" id="183" valeur="Do'Mader" />
+<entree table="NF.n" id="184" valeur="Do'Torg" />
+<entree table="NF.n" id="185" valeur="Do'Douce" />
+<entree table="NF.n" id="186" valeur="Do'Dhmer" />
+<entree table="NF.n" id="187" valeur="Do'Potable" />
+<entree table="NF.n" id="188" valeur="Do'Lourde" />
+<entree table="NF.n" id="189" valeur="Do'Chacharale" />
+<entree table="NF.n" id="190" valeur="Do'Pure" />
+<entree table="NF.n" id="191" valeur="Do'Nekishoot" />
+<entree table="NF.n" id="192" valeur="Do'Rizon" />
+<entree table="NF.n" id="193" valeur="Do'Ndake" />
+<entree table="NF.n" id="194" valeur="Do'Main Ifrabo" />
+<entree table="NF.n" id="195" valeur="Do'Pamine" />
+<entree table="NF.n" id="196" valeur="Do'Waap" />
+<entree table="NF.n" id="197" valeur="Do'Touyoutoup" />
+<entree table="NF.n" id="198" valeur="Do'Bifri" />
+<entree table="NF.n" id="199" valeur="Do'Rdogn" />
+<entree table="NF.n" id="200" valeur="Do'Ldorak" />
+<entree table="NF.n" id="201" valeur="Do'Dolenfendo" />
+<entree table="NF.n" id="202" valeur="Do'Range" />
+<entree table="NF.n" id="203" valeur="Do'Pera" />
+<entree table="NF.n" id="204" valeur="Do'Berjin" />
+<entree table="NF.n" id="205" valeur="Do'Pinambour" />
+<entree table="NF.n" id="206" valeur="Do'Rifis" />
+<entree table="NF.n" id="207" valeur="Do'Rtifis" />
+<entree table="NF.n" id="208" valeur="Do'Tifris" />
+<entree table="NF.n" id="209" valeur="Do'Mtom" />
+<entree table="NF.n" id="210" valeur="Do'Rti Qltur" />
+<entree table="NF.n" id="211" valeur="Do'Ngbak" />
+<entree table="NF.n" id="212" valeur="Do'Llybrius" />
+<entree table="NF.n" id="213" valeur="Do'Rdhinater" />
+<entree table="NF.n" id="214" valeur="Do'Dissey" />
+<entree table="NF.n" id="215" valeur="Do'Rdunindja" />
+<entree table="NF.n" id="216" valeur="Do'Rtikoly" />
+<entree table="NF.n" id="217" valeur="Do'Tembas" />
+<entree table="NF.n" id="218" valeur="Do'Uvientu" />
+<entree table="NF.n" id="219" valeur="Do'Rible" />
+<entree table="NF.n" id="220" valeur="Do'Romonal" />
+<entree table="NF.n" id="221" valeur="Do'Norable" />
+<entree table="NF.n" id="222" valeur="Do'Melie" />
+<entree table="NF.n" id="223" valeur="Do'Meopatte" />
+<entree table="NF.n" id="224" valeur="Do'Ng" />
+<entree table="NF.n" id="225" valeur="Do'Geeme" />
+<entree table="NF.n" id="226" valeur="Do'Logram" />
+<entree table="NF.n" id="227" valeur="Do'Bereaux" />
+<entree table="NF.n" id="228" valeur="[wait-not-urgent] Do'Kaz" />
+<entree table="NF.n" id="229" valeur="[wait-not-urgent] Do'Missid" />
+<entree table="NF.n" id="230" valeur="[wait-not-urgent] Do'Leans" />
+<entree table="NF.n" id="231" valeur="[wait-not-urgent] Do'Leeron" />
+<entree table="NF.n" id="232" valeur="[wait-not-urgent] Do'Asis" />
+<entree table="NF.n" id="233" valeur="[wait-not-urgent] Do'Beron" />
+<entree table="NF.n" id="234" valeur="[wait-not-urgent] Do'Bijection Votroneur" />
+<entree table="NF.n" id="235" valeur="[wait-not-urgent] Do'Bisession" />
+<entree table="NF.n" id="236" valeur="[wait-not-urgent] Do'Xiput" />
+<entree table="NF.n" id="237" valeur="[wait-not-urgent] Do'Greu" />
+<entree table="NF.n" id="238" valeur="[wait-not-urgent] Do'Leagineu" />
+<entree table="NF.n" id="239" valeur="[wait-not-urgent] Do'Lifaon" />
+<entree table="NF.n" id="240" valeur="[wait-not-urgent] Do'Rakle" />
+<entree table="NF.n" id="241" valeur="[wait-not-urgent] Do'Smoz" />
+<entree table="NF.n" id="242" valeur="[wait-not-urgent] Do'Nemoa Lhamin" />
+<entree table="NF.n" id="243" valeur="[wait-not-urgent] Do'Torino" />
+<entree table="NF.n" id="244" valeur="[wait-not-urgent] Do'Veni Dolespass" />
+<entree table="NF.n" id="245" valeur="[wait-not-urgent] Do'Lecoeur" />
+<entree table="NF.n" id="246" valeur="[wait-not-urgent] Do'Pierre Karret" />
+<entree table="NF.n" id="247" valeur="[wait-not-urgent] Do'Sumen Me'Surman" />
+<entree table="NF.n" id="248" valeur="[wait-not-urgent] Do'Bidou Stash Stash" />
+<entree table="NF.n" id="249" valeur="[wait-not-urgent] Do'Trush" />
+<entree table="NF.n" id="250" valeur="[wait-not-urgent] Do'Kane" />
+<entree table="NF.n" id="251" valeur="[wait-not-urgent] Do'Ktorgo Jiva" />
+<entree table="NF.n" id="252" valeur="[wait-not-urgent] Do'Didudadidodo Da'Dadidado" />
+<entree table="NF.n" id="253" valeur="[wait-not-urgent] Do'Kashitanoka" />
+</BotLang>

@@ -162,8 +162,8 @@ namespace Tool_BotProtocol.Game.Actions
             return new MapFightMember(raw, raw, level, MapFightMemberKind.Player);
         }
 
-        /// <summary>Les noms de percepteurs du client (<c>getFullNameText</c>) ne sont pas exportés : libellé générique.</summary>
-        private static string CollectorName(string raw) => "Percepteur (" + raw + ")";
+        /// <summary>Nom du percepteur comme <c>getFullNameText</c> (<c>names.xml</c>) ; sans ces textes, libellé générique.</summary>
+        private static string CollectorName(string raw) => Guildes.GuildTexts.CollectorFullName(raw) ?? "Percepteur (" + raw + ")";
 
         /// <summary><c>BWK&lt;pseudo&gt;|&lt;état&gt;|&lt;personnage&gt;|&lt;zone&gt;</c> : exactement quatre champs comme le client, sinon null.</summary>
         public static WhoisInfo ParseWhois(string payload)

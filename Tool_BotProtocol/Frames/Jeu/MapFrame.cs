@@ -312,6 +312,49 @@ namespace Tool_BotProtocol.Frames.Jeu
             map.GetEntitiesRefreshEvent();
         }
 
+        /// <summary>
+        /// <c>Gt&lt;équipe&gt;|+&lt;id&gt;;&lt;nom&gt;;&lt;niveau&gt;|-&lt;id&gt;…</c> (<c>Game.onTeam</c>) : combattants d'une équipe d'un combat de la
+        /// carte, écrits sous ses épées au survol. L'équipe est celle d'une épée posée par <c>Gc+</c> ; inconnue, le paquet est
+        /// ignoré comme dans le client (<c>Sprites.getItemAt</c> ne rend rien).
+        /// </summary>
+        [MessageAttribution("Gt")]
+        public void GetFightTeam(TcpClient client, string message)
+        {
+            Map map = client.account?.Game?.Map;
+            if (map == null) return;
+            try
+            {
+                if (!GmParser.TryParseTeam(message.Substring(2), out long teamId, out List<GmParser.TeamChange> changes, out int unreadable))
+                {
+                    client.account.Logger?.LogDanger("CARTE", "Équipe de combat illisible : " + Shorten(message));
+                    return;
+                }
+                if (unreadable > 0) client.account.Logger?.LogDanger("CARTE", unreadable + " combattant(s) illisible(s) dans " + Shorten(message));
+                FightSwordsActor swords = null; FightTeamFlag team = null;
+                foreach (FightSwordsActor candidate in map.FightSwords.Values)
+                {
+                    team = candidate?.Team(teamId);
+                    if (team != null) { swords = candidate; break; }
+                }
+                if (team == null)
+                {
+                    client.account.Logger?.LogDebug("CARTE", "Gt d'une équipe sans épées sur la carte, ignoré : " + Shorten(message));
+                    return;
+                }
+                bool changed = false;
+                foreach (GmParser.TeamChange change in changes)
+                {
+                    if (change.IsAdded) { team.SetMember(change.Member); changed = true; }
+                    else changed |= team.RemoveMember(change.RemovedId);
+                }
+                if (changed) map.NotifyActorUpdated(swords);
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                client.account.Logger?.LogDanger("CARTE", "Paquet Gt non appliqué (" + error.Message + ") : " + Shorten(message));
+            }
+        }
+
         /// <summary><c>GDM|&lt;carte&gt;|&lt;date&gt;|&lt;clé&gt;</c> : charge la carte puis demande toujours ses acteurs par <c>GI</c>, même si elle manque.</summary>
         [MessageAttribution("GDM")]
         public async Task GetNewMap(TcpClient client, string message)

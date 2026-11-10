@@ -342,6 +342,9 @@ FAMILLES = {
     # Raccourcis clavier (`shortcuts_fr`) : jeux de touches `SST`, catégories `SSC`, raccourcis `SH`,
     # touches `SSK["<jeu>|<NOM>"]` (`k` code de touche, `c` modificateurs 0/1 Ctrl/2 Maj/3 Ctrl+Maj, `s` libellé).
     "shortcuts": ["SST", "SSC", "SH", "SSK"],
+    # Noms des percepteurs (`names_fr`, lot X37) : prénoms `NF.f` et noms `NF.n`, que `getFullNameText` du client
+    # indexe par les deux identifiants en base 36 d'un percepteur.
+    "names": ["NF.f", "NF.n"],
 }
 
 # Familles lues par LangData (le lot D4) : celles du tableau de la fiche, plus `lang`.

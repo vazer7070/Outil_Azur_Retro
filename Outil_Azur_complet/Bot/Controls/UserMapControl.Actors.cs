@@ -315,7 +315,7 @@ namespace Outil_Azur_complet.Bot.Controls
             ActorVisualState[] ordered = states.Select((state, index) => new { state, index }).OrderBy(item => item.state.Depth)
                 .ThenBy(item => item.index).Select(item => item.state).ToArray();
             foreach (ActorVisualState state in ordered)
-                state.IsHovered = state.MemberIndex < 0 && !state.IsGhost && hoveredKey != null && RootKey(state) == hoveredKey;
+                state.IsHovered = (state.MemberIndex < 0 || state.Entity is FightSwordsActor) && !state.IsGhost && hoveredKey != null && RootKey(state) == hoveredKey;
             return ordered;
         }
 
@@ -661,8 +661,10 @@ namespace Outil_Azur_complet.Bot.Controls
             }
         }
 
-        private static string RootKey(ActorVisualState state) =>
-            (state.Entity is FightSwordsActor ? "fight:" : "actor:") + state.ActorId.ToString(CultureInfo.InvariantCulture);
+        /// <summary>Clé de survol : un acteur et ses suiveurs ne font qu'un ; chaque épée d'un combat a la sienne (une par équipe, lot X37).</summary>
+        private static string RootKey(ActorVisualState state) => state.Entity is FightSwordsActor
+            ? "fight:" + state.ActorId.ToString(CultureInfo.InvariantCulture) + ":" + state.MemberIndex.ToString(CultureInfo.InvariantCulture)
+            : "actor:" + state.ActorId.ToString(CultureInfo.InvariantCulture);
 
         // ---------------------------------------------------------------- survol et clic au pixel près
 
@@ -804,46 +806,62 @@ namespace Outil_Azur_complet.Bot.Controls
             // addSpriteOverHeadItem("FightOptions") sur le sprite qui porte l'identifiant de l'équipe.
             IReadOnlyDictionary<long, FightOptions> teamOptions = Account?.Game?.Fight?.TeamOptions;
             Rectangle view = ClientRectangle;
+            // Les surtêtes grandissent avec la carte au-delà de 100 % et gardent leur taille en dessous (OverHeadHandler.addOverHeadItem).
+            float overheadScale = OverheadLayer.ScaleFor(viewScale);
+            int iconSize = (int)Math.Round(BubbleLayer.IconSize * overheadScale);
+            int optionSlot = (int)Math.Round(FightOptionIconWidth * overheadScale);
+            int mapId = Account?.Game?.Map?.MapID ?? 0;
+            int? subAreaSide = null; bool subAreaRead = false;
             foreach (ActorVisualState actor in actors)
             {
                 long? optionTeam = OptionTeamOf(actor, inFight);
                 if ((actor.MemberIndex >= 0 && !optionTeam.HasValue) || !actor.IsVisible || actor.IsGhost) continue;
-                bool sword = actor.Entity is FightSwordsActor;
-                bool showText = !sword && (actor.IsHovered || (showMonstersTooltip && actor.Kind == ActorKind.MonsterGroup));
+                var swords = actor.Entity as FightSwordsActor;
+                bool sword = swords != null;
+                bool showText = actor.IsHovered || (!sword && showMonstersTooltip && actor.Kind == ActorKind.MonsterGroup);
                 int? smiley = sword ? null : bubbles.SmileyOf(actor.ActorId);
                 int emote = sword ? 0 : actor.EmoteIcon;
                 string[] optionIcons = optionTeam.HasValue && teamOptions != null && teamOptions.TryGetValue(optionTeam.Value, out FightOptions teamOption)
                     ? FightOptionIconFiles(teamOption) : new string[0];
                 if (!showText && !smiley.HasValue && emote <= 0 && optionIcons.Length == 0) continue;
                 OverheadContent content = null;
-                if (showText)
+                if (showText && sword)
+                {
+                    // Survol d'une épée : les combattants de son équipe (Gt), rien tant qu'aucun n'est annoncé.
+                    FightTeamFlag team = actor.MemberIndex >= 0 && actor.MemberIndex < swords.Teams.Count ? swords.Teams[actor.MemberIndex] : null;
+                    content = OverheadLayer.DescribeTeam(swords, team);
+                }
+                else if (showText)
                 {
                     Entites subject = actor.IsSelf && Account.Game.Map.Self is PlayerActor selfActor ? selfActor : actor.Entity;
-                    content = OverheadLayer.Describe(subject, inFight, running, Account?.Game?.Map?.MapID ?? 0);
+                    if (actor.Kind == ActorKind.Npc && !subAreaRead) { subAreaSide = Account?.Game?.Interactions?.Alignment?.SubAreaSideOfMap(mapId); subAreaRead = true; }
+                    content = OverheadLayer.Describe(subject, inFight, running, mapId, actor.Kind == ActorKind.Npc ? subAreaSide : null);
                 }
-                Size text = content == null ? Size.Empty : OverheadLayer.Measure(graphics, content);
+                if (content == null && !smiley.HasValue && emote <= 0 && optionIcons.Length == 0) continue;
+                Size measured = content == null ? Size.Empty : OverheadLayer.Measure(graphics, content);
+                Size text = OverheadLayer.Scaled(measured, overheadScale);
                 int icons = (smiley.HasValue ? 1 : 0) + (emote > 0 ? 1 : 0);
-                int optionsWidth = optionIcons.Length * FightOptionIconWidth, optionsHeight = optionIcons.Length > 0 ? FightOptionIconHeight : 0;
-                var stack = new Size(Math.Max(Math.Max(text.Width, icons > 0 ? BubbleLayer.IconSize : 0), optionsWidth), text.Height + icons * BubbleLayer.IconSize + optionsHeight);
+                int optionsWidth = optionIcons.Length * optionSlot, optionsHeight = optionIcons.Length > 0 ? (int)Math.Round(FightOptionIconHeight * overheadScale) : 0;
+                var stack = new Size(Math.Max(Math.Max(text.Width, icons > 0 ? iconSize : 0), optionsWidth), text.Height + icons * iconSize + optionsHeight);
                 float height = actor.HasSprite ? actor.Pose.Sheet.FrameHeight * actor.ScaleY / 100f : 30;
                 Point corner = OverheadLayer.Place(actor.ScreenPosition, height, stack, viewScale, view);
                 int bottom = corner.Y + stack.Height;
                 if (content != null)
                 {
                     var box = new Rectangle(corner.X + (stack.Width - text.Width) / 2, bottom - text.Height, text.Width, text.Height);
-                    OverheadLayer.Draw(graphics, content, box, overheadImages);
+                    OverheadLayer.Draw(graphics, content, box.Location, measured, overheadScale, overheadImages);
                     bottom = box.Top;
                 }
                 int centerX = corner.X + stack.Width / 2;
                 if (smiley.HasValue)
                 {
-                    DrawIcon(graphics, "Smileys/" + smiley.Value.ToString(CultureInfo.InvariantCulture) + ".png", new Rectangle(centerX - BubbleLayer.IconSize / 2, bottom - BubbleLayer.IconSize, BubbleLayer.IconSize, BubbleLayer.IconSize));
-                    bottom -= BubbleLayer.IconSize;
+                    DrawIcon(graphics, "Smileys/" + smiley.Value.ToString(CultureInfo.InvariantCulture) + ".png", new Rectangle(centerX - iconSize / 2, bottom - iconSize, iconSize, iconSize));
+                    bottom -= iconSize;
                 }
                 if (emote > 0)
                 {
-                    DrawIcon(graphics, "Emotes/" + emote.ToString(CultureInfo.InvariantCulture) + ".png", new Rectangle(centerX - BubbleLayer.IconSize / 2, bottom - BubbleLayer.IconSize, BubbleLayer.IconSize, BubbleLayer.IconSize));
-                    bottom -= BubbleLayer.IconSize;
+                    DrawIcon(graphics, "Emotes/" + emote.ToString(CultureInfo.InvariantCulture) + ".png", new Rectangle(centerX - iconSize / 2, bottom - iconSize, iconSize, iconSize));
+                    bottom -= iconSize;
                 }
                 if (optionIcons.Length > 0)
                 {
@@ -853,8 +871,9 @@ namespace Outil_Azur_complet.Bot.Controls
                     for (int i = 0; i < optionIcons.Length; i++)
                     {
                         Bitmap image = overheadImages.File(optionIcons[i]);
-                        int iconWidth = image == null ? FightOptionIconWidth : Math.Max(1, image.Width / 2), iconHeight = image == null ? FightOptionIconWidth : Math.Max(1, image.Height / 2);
-                        DrawIcon(graphics, optionIcons[i], new Rectangle(left + i * FightOptionIconWidth + (FightOptionIconWidth - iconWidth) / 2, bottom - iconHeight, iconWidth, iconHeight));
+                        int iconWidth = image == null ? optionSlot : Math.Max(1, (int)Math.Round(image.Width / 2 * overheadScale));
+                        int iconHeight = image == null ? optionSlot : Math.Max(1, (int)Math.Round(image.Height / 2 * overheadScale));
+                        DrawIcon(graphics, optionIcons[i], new Rectangle(left + i * optionSlot + (optionSlot - iconWidth) / 2, bottom - iconHeight, iconWidth, iconHeight));
                     }
                 }
             }

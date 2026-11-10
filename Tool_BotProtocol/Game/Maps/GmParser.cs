@@ -431,6 +431,53 @@ namespace Tool_BotProtocol.Game.Maps
             return new FightSwordsActor(fightId, fightType, teams);
         }
 
+        /// <summary>Un changement de <c>Gt</c> : combattant ajouté (<see cref="Member"/>) ou retiré (<see cref="RemovedId"/>).</summary>
+        public sealed class TeamChange
+        {
+            internal TeamChange(FightTeamMember member, string removedId) { Member = member; RemovedId = removedId; }
+            public FightTeamMember Member { get; }
+            public string RemovedId { get; }
+            public bool IsAdded => Member != null;
+        }
+
+        /// <summary>
+        /// <c>Gt&lt;équipe&gt;|+&lt;id&gt;;&lt;nom&gt;;&lt;niveau&gt;|-&lt;id&gt;[;…]|…</c> sans le préfixe (<c>Game.onTeam</c>,
+        /// <c>GAME_SEND_ADD_IN_TEAM_PACKET_TO_MAP</c> / <c>REMOVE</c> de StarLoco, un combattant par paquet). Le nom se lit comme le
+        /// client : deux champs séparés par une virgule → percepteur (<c>getFullNameText</c>), nombre → modèle de monstre, sinon
+        /// joueur. Faux si l'équipe est illisible ; <paramref name="unreadable"/> compte les entrées écartées.
+        /// </summary>
+        public static bool TryParseTeam(string payload, out long teamId, out List<TeamChange> changes, out int unreadable)
+        {
+            teamId = 0; changes = new List<TeamChange>(); unreadable = 0;
+            if (string.IsNullOrEmpty(payload)) return false;
+            string[] parts = payload.Split('|');
+            if (!TryLong(parts[0], out teamId)) return false;
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (parts[i].Length == 0) continue;
+                string[] fields = parts[i].Split(';');
+                char sign = fields[0][0];
+                string id = fields[0].Substring(1);
+                if (id.Length == 0 || (sign != '+' && sign != '-')) { unreadable++; continue; }
+                if (sign == '-') { changes.Add(new TeamChange(null, id)); continue; }
+                if (fields.Length < 3) { unreadable++; continue; }
+                changes.Add(new TeamChange(TeamMember(id, fields[1], fields[2]), null));
+            }
+            return true;
+        }
+
+        private static FightTeamMember TeamMember(string id, string rawName, string level)
+        {
+            if (rawName.Split(',').Length > 1)
+            {
+                // Hors de names_fr le client écrirait « undefined undefined » : libellé générique.
+                return new FightTeamMember(id, rawName, Guildes.GuildTexts.CollectorFullName(rawName) ?? "Percepteur", level, FightTeamMemberKind.Collector);
+            }
+            if (TryInt(rawName, out int templateId))
+                return new FightTeamMember(id, rawName, Monstres.Monstres.ResolveName(templateId), level, FightTeamMemberKind.Monster);
+            return new FightTeamMember(id, rawName, rawName, level, FightTeamMemberKind.Player);
+        }
+
         /// <summary><c>GDO+&lt;cellule&gt;;&lt;modèle&gt;;&lt;type&gt;[;&lt;durabilité&gt;;&lt;max&gt;]|…</c> ou <c>GDO-&lt;cellule&gt;…</c> (sans le préfixe <c>GDO</c>).</summary>
         public static bool TryParseGroundObjects(string payload, out bool added, out List<GroundObject> objects)
         {

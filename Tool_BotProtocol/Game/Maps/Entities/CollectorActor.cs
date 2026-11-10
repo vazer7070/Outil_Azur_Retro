@@ -5,7 +5,8 @@ namespace Tool_BotProtocol.Game.Maps.Entities
     /// <summary>
     /// Percepteur : <c>GM|+cell;dir;0;id;prénom36,nom36;-6;6000^100;niveau;guilde;emblème</c> (<c>Collector.parseGM</c>,
     /// <c>createTaxCollector</c>) ; en combat <c>…;niveau;PV;PA;PM;résistances×7;équipe</c>.
-    /// Le client compose le nom à partir des deux identifiants (base 36) : sans ces textes, « Percepteur de &lt;guilde&gt; ».
+    /// Le client compose le nom à partir des deux identifiants (base 36, <c>getFullNameText</c>) : le bot fait de même avec
+    /// <c>names.xml</c> ; sans ces textes, « Percepteur de &lt;guilde&gt; ».
     /// </summary>
     public sealed class CollectorActor : MapActor
     {
@@ -22,7 +23,10 @@ namespace Tool_BotProtocol.Game.Maps.Entities
         public int? MovementPoints { get; set; }
         public int? Team { get; set; }
 
-        public override string DisplayName => string.IsNullOrEmpty(GuildName) ? "Percepteur" : "Percepteur de " + GuildName;
+        /// <summary>« Prénom Nom » de <c>names_fr</c>, ou <c>null</c> sans ces textes.</summary>
+        public string FullName => Guildes.GuildTexts.CollectorFullName(NameIdsRaw);
+
+        public override string DisplayName => FullName ?? (string.IsNullOrEmpty(GuildName) ? "Percepteur" : "Percepteur de " + GuildName);
 
         internal void SetNameIds(string raw)
         {

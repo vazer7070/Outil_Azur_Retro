@@ -68,8 +68,8 @@ namespace Outil_Azur_complet.Bot.Controls
     /// <summary>
     /// Textes au-dessus des acteurs, d'après <c>onSpriteRollOver</c> et les classes <c>OverHead</c> du client 1.34 :
     /// choix du contenu selon le type d'acteur, mesures (marges de 4 px, fond noir à 70 % arrondi de 3 px),
-    /// couleurs et étoiles des groupes. Les tailles sont en pixels de l'écran (le client garde aussi une taille fixe
-    /// quelle que soit l'échelle de la carte) ; tout se dessine sur le fil de l'interface.
+    /// couleurs et étoiles des groupes. Les tailles sont celles du client à 100 % ; <see cref="ScaleFor"/> les agrandit avec
+    /// la carte comme <c>OverHeadHandler.addOverHeadItem</c> (lot X37). Tout se dessine sur le fil de l'interface.
     /// </summary>
     public static class OverheadLayer
     {
@@ -167,7 +167,14 @@ namespace Outil_Azur_complet.Bot.Controls
         public static OverheadContent Describe(Entites entity, bool inFight, bool fightRunning) => Describe(entity, inFight, fightRunning, 0);
 
         /// <summary>Comme <see cref="Describe(Entites, bool, bool)"/>, sur la carte <paramref name="mapId"/> (capture des groupes).</summary>
-        public static OverheadContent Describe(Entites entity, bool inFight, bool fightRunning, int mapId)
+        public static OverheadContent Describe(Entites entity, bool inFight, bool fightRunning, int mapId) => Describe(entity, inFight, fightRunning, mapId, null);
+
+        /// <summary>
+        /// Comme <see cref="Describe(Entites, bool, bool, int)"/>, avec le camp de la sous-zone de la carte quand <c>al</c> /
+        /// <c>am</c> l'ont annoncé (<paramref name="subAreaSide"/>, <c>null</c> sinon) : le nom d'un PNJ prend alors
+        /// <c>NPC_ALIGNMENT_COLOR[camp]</c>, comme <c>Subareas.getItemAt(Map.subarea)</c> dans <c>onSpriteRollOver</c>.
+        /// </summary>
+        public static OverheadContent Describe(Entites entity, bool inFight, bool fightRunning, int mapId, int? subAreaSide)
         {
             switch (entity)
             {
@@ -207,16 +214,36 @@ namespace Outil_Azur_complet.Bot.Controls
                     };
                 case ParkMountActor mount: return DescribeParkMount(mount);
                 case FightSwordsActor swords:
-                    {
-                        int alignment = swords.Teams.Select(team => team.Alignment).FirstOrDefault(value => value >= 0);
-                        return new OverheadContent { Text = swords.DisplayName, Color = swords.Teams.Any(team => team.Alignment >= 0) ? AlignmentColor(alignment) : TextOther };
-                    }
+                    // Chaque épée a sa surtête (DescribeTeam) : sans équipe désignée, celle de la première équipe annoncée par Gt.
+                    return swords.Teams.Where(team => team != null).Select(team => DescribeTeam(swords, team)).FirstOrDefault(content => content != null);
                 case MapActor actor:
-                    // PNJ (couleur de l'alignement de la sous-zone dans le client : donnée non transmise au bot) et inconnus.
-                    return new OverheadContent { Text = actor.DisplayName, Color = TextOther };
+                    // PNJ : couleur du camp de la sous-zone quand elle figure dans la liste al / am ; sinon, et pour les inconnus, #FFFF99.
+                    return new OverheadContent
+                    {
+                        Text = actor.DisplayName,
+                        Color = actor.Kind == ActorKind.Npc && subAreaSide.HasValue ? AlignmentColor(subAreaSide.Value) : TextOther
+                    };
                 default:
                     return new OverheadContent { Text = entity.Name ?? string.Empty, Color = TextOther };
             }
+        }
+
+        /// <summary>
+        /// Surtête de l'épée d'une équipe (<c>onSpriteRollOver</c> sur un <c>Team</c>) : une ligne <c>nom(niveau)</c> par
+        /// combattant annoncé par <c>Gt</c> (<c>Team.name</c>), couleur du camp de l'équipe (<c>#FFFF99</c> sans camp). Une équipe
+        /// de monstres (type 1) d'un combat de type 2, 3 ou 4 a la disposition des groupes, titrée « Niveau N »
+        /// (<c>Team.totalLevel</c>), sans étoiles. <c>null</c> tant qu'aucun combattant n'est connu : le client n'écrit rien.
+        /// </summary>
+        public static OverheadContent DescribeTeam(FightSwordsActor swords, FightTeamFlag team)
+        {
+            if (swords == null || team == null) return null;
+            string text = team.MembersText;
+            if (text.Length == 0) return null;
+            int color = team.Alignment != -1 ? AlignmentColor(team.Alignment) : TextOther;
+            bool titled = team.TeamType == 1 && (swords.FightType == 2 || swords.FightType == 3 || swords.FightType == 4);
+            if (!titled) return new OverheadContent { Text = text, Color = color };
+            string level = LangData.IsLoaded("lang") && LangData.Text.Has("LEVEL") ? LangData.Text.Get("LEVEL") : "Niveau";
+            return new OverheadContent { Layout = OverheadLayout.Group, Text = text, Color = color, Title = level + " " + Int(team.TotalLevel), TitleColor = TextTitle };
         }
 
         private static OverheadContent DescribePlayer(PlayerActor player, string name, int? level, int? life, bool inFight, bool fightRunning)
@@ -385,7 +412,18 @@ namespace Outil_Azur_complet.Bot.Controls
             }
         }
 
-        /// <summary>Taille de la surtête (pixels), mêmes formules que le client.</summary>
+        /// <summary>
+        /// Échelle des surtêtes pour une carte dessinée à l'échelle <paramref name="viewScale"/> (1 = 100 %), comme
+        /// <c>OverHeadHandler.addOverHeadItem</c> : la surtête est un enfant de la carte et grandit donc avec elle ; sous 100 %
+        /// le client la remet à <c>10000 / zoom</c>, ce qui lui garde sa taille d'écran.
+        /// </summary>
+        public static float ScaleFor(float viewScale) => viewScale > 1f && !float.IsInfinity(viewScale) ? viewScale : 1f;
+
+        /// <summary><paramref name="size"/> à l'échelle <paramref name="scale"/> (arrondi au pixel supérieur).</summary>
+        public static Size Scaled(Size size, float scale) =>
+            scale == 1f || size.IsEmpty ? size : new Size((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale));
+
+        /// <summary>Taille de la surtête (pixels à 100 %), mêmes formules que le client.</summary>
         public static Size Measure(Graphics graphics, OverheadContent content)
         {
             if (graphics == null || content == null) return Size.Empty;
@@ -449,6 +487,24 @@ namespace Outil_Azur_complet.Bot.Controls
             if (center < view.Left + half) center = view.Left + half;
             if (center > view.Right - half) center = view.Right - half;
             return new Point((int)Math.Round(center - half), (int)Math.Round(bottom - size.Height));
+        }
+
+        /// <summary>
+        /// Dessine la surtête de taille <paramref name="size"/> (<see cref="Measure"/>, à 100 %) à l'échelle
+        /// <paramref name="scale"/> (<see cref="ScaleFor"/>), son coin haut-gauche en <paramref name="corner"/> (écran).
+        /// </summary>
+        public static void Draw(Graphics graphics, OverheadContent content, Point corner, Size size, float scale, OverheadImages images)
+        {
+            if (graphics == null || content == null) return;
+            if (scale == 1f || scale <= 0) { Draw(graphics, content, new Rectangle(corner, size), images); return; }
+            GraphicsState state = graphics.Save();
+            try
+            {
+                graphics.TranslateTransform(corner.X, corner.Y);
+                graphics.ScaleTransform(scale, scale);
+                Draw(graphics, content, new Rectangle(Point.Empty, size), images);
+            }
+            finally { graphics.Restore(state); }
         }
 
         /// <summary>Dessine la surtête dans <paramref name="box"/> (coin et taille de <see cref="Place"/> et <see cref="Measure"/>).</summary>
