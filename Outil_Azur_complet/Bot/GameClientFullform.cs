@@ -662,7 +662,8 @@ namespace Outil_Azur_complet.Bot
 
         /// <summary>
         /// Clic sur un portrait de la ligne de temps, comme <c>TimelineItem.onRelease</c> : pendant la visée d'un sort ou du corps à
-        /// corps, le clic vaut un clic sur le combattant (cellule visée) ; puis sa fiche <c>PlayerInfos</c> s'ouvre dans le tiroir.
+        /// corps, le clic vaut un clic sur le combattant (cellule visée) ; puis sa fiche <c>PlayerInfos</c> s'ouvre dans le tiroir,
+        /// ou se referme si elle montrait déjà ce combattant (<see cref="FighterInfoPanel.ToggleFighter"/>).
         /// </summary>
         private void OnTimelineFighterClicked(object sender, TimelineEntry entry)
         {
@@ -672,7 +673,7 @@ namespace Outil_Azur_complet.Bot
             if (fight != null && fight.IsInFight) fight.Fighters.TryGetValue(entry.FighterId, out fighter);
             if (fighter != null && fighter.CellId >= 0 && mapControl != null && mapControl.SelectedSpellId.HasValue)
                 ObserveCellAction(mapControl.HandleCellActionAsync(fighter.CellId));
-            drawer?.Get<FighterInfoPanel>()?.ShowFighter(entry.FighterId);
+            drawer?.Get<FighterInfoPanel>()?.ToggleFighter(entry.FighterId);
         }
 
         private void ObserveCellAction(Task action)

@@ -277,8 +277,17 @@ internal static class BotFightUiSmoke
             int redSecond = CountPixels(list, list.IconBounds(1), red), blueSecond = CountPixels(list, list.IconBounds(1), blue);
             Check(blueFirst >= 60 && redFirst * 4 < blueFirst && redSecond >= 60 && blueSecond * 4 < redSecond,
                 "Effect icon backgrounds are not tinted by the operator: + " + blueFirst + " blue / " + redFirst + " red, - " + redSecond + " red / " + blueSecond + " blue");
-            // Second clic sur le même portrait : la fiche reste ouverte (bForceLoad faux pour le même combattant).
-            Check(timeline.ClickFighter(-8) && form.Panels.Current == card && card.FighterId == -8 && form.Panels.Stack.Count(panel => panel == card) == 1, "Second click closed or duplicated the fighter card");
+            // Second clic sur le même portrait : la fiche se referme (TimelineItem.onRelease : bForceLoad faux pour le même combattant,
+            // loadUIComponent décharge alors le composant présent sans le recharger) ; un troisième clic la rouvre, sans doublon.
+            Check(timeline.ClickFighter(-8) && !form.Panels.IsOpen(card) && form.Panels.Current != card, "Second click on the same portrait did not close the fighter card");
+            Check(timeline.ClickFighter(-8) && form.Panels.Current == card && card.FighterId == -8 && form.Panels.Stack.Count(panel => panel == card) == 1 && card.Effects.Count == 3,
+                "Third click did not reopen the fighter card");
+            // Restée sous un autre volet, la fiche revient devant au lieu de se fermer ; ShowFighter ne bascule jamais.
+            form.Panels.Show(form.Panels.Get<StatsPanel>());
+            Check(form.Panels.Current is StatsPanel && form.Panels.IsOpen(card) && timeline.ClickFighter(-8) && form.Panels.Current == card, "Card under another panel was closed instead of raised");
+            form.Panels.Close(form.Panels.Get<StatsPanel>());
+            Check(card.ShowFighter(-8) && form.Panels.Current == card && !card.ToggleFighter(-8) && !form.Panels.IsOpen(card) && card.ToggleFighter(-8) && form.Panels.Current == card
+                && !card.ToggleFighter(999) && form.Panels.Current == card && card.FighterId == -8, "ShowFighter / ToggleFighter");
 
             // ------------------------------------------------------------ survol d'un portrait : icônes d'effets au-dessus du combattant
             Check(form.Map.EffectsFighterId == null && timeline.HoveredEntry == null, "Effects shown above a fighter without hovering its portrait");
@@ -351,26 +360,41 @@ internal static class BotFightUiSmoke
             Check(buffs.SlotAt(new Point(5, 5)) == buffs.Slots[1] && buffs.SlotAt(new Point(75, 5)) == buffs.Slots[0] && buffs.SlotAt(new Point(40, 5)) == null, "SlotAt does not find the cells");
             Check(CountPixels(buffs, buffs.Slots[0].Bounds, color => color.GetBrightness() > 0.5f) > 60 && CountPixels(buffs, new Rectangle(30, 0, 30, 20), color => color.GetBrightness() > 0.5f) == 0,
                 "Buff cells are not drawn, or the gap between two cells is");
-            // Clic : fiche de l'objet (BuffInfos) ; second clic sur la même case : refermée.
+            // Clic : fiche de l'objet (BuffInfos), posée sous la case dans le parent de la barre, sans dépasser le bord droit de UI_Buff.
             BuffSlot clicked = null; EventHandler<BuffSlot> onSlot = (s, slot) => clicked = slot; buffs.SlotClicked += onSlot;
+            Check(buffs.DetailView == null, "Buff sheet created before any click");
             Mouse(buffs, "OnMouseUp", Middle(buffs.Slots[1].Bounds), MouseButtons.Left);
             Check(clicked != null && clicked.Position == 23 && buffs.Details != null && buffs.Details.TemplateId == 8001 && buffs.Details.Name == "Bénédiction de test"
                 && buffs.Details.Effects.SequenceEqual(new[] { "+5 force de test" }), "Click on a buff cell does not open its item sheet");
+            ItemTooltip sheetView = buffs.DetailView;
+            Check(sheetView != null && sheetView.Visible && sheetView.Parent == buffs.Parent && sheetView.Sheet == buffs.Details && sheetView.Lines.Contains("+5 force de test")
+                && sheetView.Top == buffs.Bottom + BuffBar.DetailGap && sheetView.Right <= buffs.Right && sheetView.Width == Math.Min(BuffBar.DetailWidth, buffs.Parent.ClientSize.Width - 8)
+                && sheetView.Bottom <= buffs.Parent.ClientSize.Height && sheetView.Height >= 40 && buffs.Parent.Controls.GetChildIndex(sheetView) == 0,
+                "Buff sheet is not laid under the bar in its parent: " + (sheetView == null ? "none" : sheetView.Bounds + " visible " + sheetView.Visible) + ", bar " + buffs.Bounds);
+            // Second clic sur la même case : refermée (choix du bot, sa fiche n'a pas les boutons Fermer de BuffInfos) ; clic sur la fiche : refermée aussi.
             Mouse(buffs, "OnMouseUp", Middle(buffs.Slots[1].Bounds), MouseButtons.Left);
-            Check(buffs.Details == null, "Second click on the same buff cell kept the sheet");
-            Check(buffs.ClickSlot(20) && buffs.Details.TemplateId == 8000 && !buffs.ClickSlot(25) && buffs.Details.TemplateId == 8000, "ClickSlot on an occupied then on an empty position");
+            Check(buffs.Details == null && !sheetView.Visible, "Second click on the same buff cell kept the sheet");
+            Check(buffs.ClickSlot(20) && buffs.Details.TemplateId == 8000 && sheetView.Visible && sheetView.Sheet.TemplateId == 8000 && buffs.DetailView == sheetView
+                && !buffs.ClickSlot(25) && buffs.Details.TemplateId == 8000, "ClickSlot on an occupied then on an empty position");
+            // Clic sur une autre case : la même fiche passe à cet objet (bStayIfPresent du client : les données changent, la fenêtre reste).
+            Check(buffs.ClickSlot(23) && buffs.Details.TemplateId == 8001 && sheetView.Visible && sheetView.Sheet.TemplateId == 8001, "Click on another buff cell did not switch the sheet");
+            Mouse(sheetView, "OnMouseUp", new Point(10, 10), MouseButtons.Left);
+            Check(buffs.Details == null && !sheetView.Visible, "Click on the buff sheet did not close it");
+            Check(buffs.ClickSlot(20) && buffs.Details.TemplateId == 8000 && sheetView.Visible, "Buff sheet not reopened before the option test");
             // Option « Buff » (OPTION_BUFF) et raccourci BUFF (Maj + « - » du pavé numérique, k = 109 c = 2 de shortcuts.xml).
             form.Options.Buff = false;
-            PumpUntil(() => !buffs.Visible && buffs.Details == null && !buffs.ShowBuffs, "option Buff off hides the bar and its sheet");
+            PumpUntil(() => !buffs.Visible && buffs.Details == null && !buffs.ShowBuffs && !sheetView.Visible, "option Buff off hides the bar and its sheet");
             Check(buffs.Slots.Count == 2 && !buffs.ClickSlot(20), "Hidden buff bar lost its items or still answers");
             Check(form.ProcessShortcut(Keys.Subtract | Keys.Shift), "Shortcut BUFF (Shift + numpad minus) not handled");
             PumpUntil(() => form.Options.Buff && buffs.Visible, "shortcut BUFF shows the bar again");
             NoPacket(peer, "Buff bar, option or shortcut sent a packet");
             // OM : l'objet quitte la position 20 (sac) ; la barre se réduit à la case 23 sans bouger son ancrage ; OM vers 25 ; OR.
+            // La fiche ouverte sur l'objet 20 se referme quand il quitte la barre.
+            Check(buffs.ClickSlot(20) && sheetView.Visible && buffs.Details.TemplateId == 8000, "Buff sheet not opened before the object leaves");
             Feed(account, "OM20|");
             PumpUntil(() => buffs.Slots.Count == 1 && buffs.Slots[0].Position == 23, "OM to the bag removes the cell");
-            Check(buffs.Width == BuffBar.CellSize && buffs.Left == barRight() - BuffBar.BarWidth + BuffBar.SlotOffset(23) && buffs.Details == null,
-                "Remaining cell moved away from its client abscissa: " + buffs.Bounds);
+            Check(buffs.Width == BuffBar.CellSize && buffs.Left == barRight() - BuffBar.BarWidth + BuffBar.SlotOffset(23) && buffs.Details == null && !sheetView.Visible,
+                "Remaining cell moved away from its client abscissa, or the sheet of the removed object stayed: " + buffs.Bounds);
             Feed(account, "OM22|25");
             PumpUntil(() => buffs.Slots.Count == 2 && buffs.Slots[1].Position == 25 && buffs.Slots[1].Item.ID == 8002, "OM to position 25 adds a cell");
             Check(buffs.Width == BuffBar.SlotOffset(23) - BuffBar.SlotOffset(25) + BuffBar.CellSize && buffs.Slots[1].Bounds.X == 0, "Cell of position 25 is not at the left of position 23");

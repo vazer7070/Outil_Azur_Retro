@@ -30,6 +30,9 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
     /// eux, sont montrés par la ligne de temps et la fiche du combattant. Le fond ne peut pas laisser voir la carte
     /// (contrôle WinForms opaque) : le contrôle se réduit aux cases occupées. Les événements de l'inventaire arrivent sur le
     /// fil réseau : tout passe par <see cref="BotUi.OnUi"/>.
+    /// <para>La fiche est un <see cref="ItemTooltip"/> posé sous la barre dans le même parent (elle suit donc la fenêtre et
+    /// disparaît avec elle). Dans le client, <c>BuffInfos</c> reste ouverte (<c>bStayIfPresent</c>) jusqu'à ses boutons Fermer ;
+    /// la fiche du bot n'en a pas : un clic sur elle, ou un second clic sur la même case, la referme (choix du bot).</para>
     /// </summary>
     public sealed class BuffBar : Control
     {
@@ -37,11 +40,13 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
         public const int FirstPosition = 20, LastPosition = 27;
         /// <summary>Côté d'une case et largeur de <c>UI_Buff</c> (de <c>_ctr27</c> en x 490 au bord droit de <c>_ctr20</c> en x 670).</summary>
         public const int CellSize = 20, BarWidth = 180;
+        /// <summary>Largeur de la fiche d'un objet ouverte par un clic, et écart entre la barre et elle.</summary>
+        public const int DetailWidth = 300, DetailGap = 2;
         /// <summary>Abscisse de chaque case dans la barre, de la position 20 à la position 27 (<c>_ctr&lt;n&gt;._x</c> − 490).</summary>
         private static readonly int[] SlotLeft = { 160, 137, 114, 91, 68, 45, 22, 0 };
 
         private readonly ToolTip tips = new ToolTip { InitialDelay = 300, ReshowDelay = 100 };
-        private readonly ItemTooltipPopup details = new ItemTooltipPopup();
+        private ItemTooltip detailView;
         private Accounts account;
         private InventoryClass inventory;
         private List<BuffSlot> slots = new List<BuffSlot>();
@@ -73,6 +78,8 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
         }
         /// <summary>Objet dont la fiche a été demandée par le dernier clic (null après <see cref="CloseDetails"/>).</summary>
         public ItemSheet Details { get; private set; }
+        /// <summary>Fiche affichée sous la barre, dans le même parent ; null tant qu'aucun clic ne l'a ouverte, cachée une fois refermée.</summary>
+        public ItemTooltip DetailView => detailView;
 
         /// <summary>Abscisse d'une case dans <c>UI_Buff</c> (0 à 160), ou -1 hors des positions 20 à 27.</summary>
         public static int SlotOffset(int position) => position < FirstPosition || position > LastPosition ? -1 : SlotLeft[position - FirstPosition];
@@ -148,6 +155,7 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
             anchorRight = right; anchorTop = top;
             var place = new Point(Math.Max(0, right - BarWidth + offset), Math.Max(0, top));
             if (Location != place) Location = place;
+            if (Details != null && detailView != null && detailView.Visible) PlaceDetails();
         }
 
         /// <summary>Case sous le point (repère du contrôle), ou <c>null</c>.</summary>
@@ -171,19 +179,62 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
             return true;
         }
 
-        /// <summary>Ferme la fiche ouverte par un clic (<c>BuffInfos</c>, bouton Fermer du client).</summary>
-        public void CloseDetails() { Details = null; details.Hide(); }
+        /// <summary>Ferme la fiche ouverte par un clic (<c>BuffInfos</c>, boutons Fermer du client).</summary>
+        public void CloseDetails()
+        {
+            Details = null;
+            if (detailView != null && !detailView.IsDisposed && detailView.Visible) detailView.Visible = false;
+        }
 
         private void OpenDetails(BuffSlot slot)
         {
             ItemSheet sheet = ItemSheet.From(slot.Item);
-            // Second clic sur la même case : la fiche se referme, comme la bascule de la fenêtre du client.
+            // Second clic sur la même case : la fiche se referme (choix du bot, sa fiche n'a pas les boutons Fermer de BuffInfos).
             if (Details != null && sheet != null && Details.InventoryId == sheet.InventoryId) { CloseDetails(); return; }
             Details = sheet;
             ShowTip(null);
-            if (sheet != null && IsHandleCreated && Visible)
-                details.Request(this, PointToScreen(new Point(slot.Bounds.Left, slot.Bounds.Bottom)), "buff:" + slot.Position.ToString(CultureInfo.InvariantCulture), () => sheet);
+            if (sheet == null) CloseDetails(); else ShowDetailView(sheet);
             SlotClicked?.Invoke(this, slot);
+        }
+
+        /// <summary>Pose la fiche de l'objet sous la barre, dans son parent (fenêtre <c>BuffInfos</c> du client : un <c>ItemViewer</c>).</summary>
+        private void ShowDetailView(ItemSheet sheet)
+        {
+            Control parent = Parent;
+            if (parent == null || parent.IsDisposed || !Visible) return;
+            if (detailView == null || detailView.IsDisposed)
+            {
+                detailView = new ItemTooltip { AutoHeight = false, Visible = false, Name = "buff-infos", Cursor = Cursors.Hand, TabStop = false };
+                detailView.MouseUp += OnDetailMouseUp;
+            }
+            if (detailView.Parent != parent) parent.Controls.Add(detailView);
+            detailView.Show(sheet);
+            PlaceDetails();
+            detailView.Visible = true;
+            detailView.BringToFront();
+        }
+
+        /// <summary>
+        /// Cadre de la fiche : sous la case de son objet, <see cref="DetailWidth"/> de large, sans dépasser le bord droit de
+        /// <c>UI_Buff</c> (la barre est en haut à droite de la carte, à gauche du volet ouvert) ni le bas du parent.
+        /// </summary>
+        private void PlaceDetails()
+        {
+            Control parent = Parent;
+            if (detailView == null || detailView.IsDisposed || Details == null || parent == null) return;
+            BuffSlot slot = slots.FirstOrDefault(entry => entry.Item.Inventory_ID == Details.InventoryId);
+            int width = Math.Max(detailView.MinimumSize.Width, Math.Min(DetailWidth, parent.ClientSize.Width - 8));
+            int top = Bottom + DetailGap;
+            int height = Math.Max(detailView.MinimumSize.Height, Math.Min(detailView.PreferredHeightFor(width), parent.ClientSize.Height - top - 4));
+            int left = Math.Max(4, Math.Min(Left + (slot == null ? 0 : slot.Bounds.Left), Math.Max(anchorRight, Right) - width));
+            var place = new Rectangle(left, top, width, height);
+            if (detailView.Bounds != place) detailView.Bounds = place;
+        }
+
+        private void OnDetailMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            CloseDetails(); Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -242,7 +293,7 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (!Visible) { ShowTip(null); details.Hide(); }
+            if (!Visible) { ShowTip(null); CloseDetails(); }
         }
 
         private void ShowTip(string text)
@@ -255,7 +306,11 @@ namespace Outil_Azur_complet.Bot.Controls.Fight
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { Release(); tips.Dispose(); details.Dispose(); }
+            if (disposing)
+            {
+                Release(); tips.Dispose();
+                if (detailView != null) { detailView.MouseUp -= OnDetailMouseUp; detailView.Dispose(); detailView = null; }
+            }
             base.Dispose(disposing);
         }
     }

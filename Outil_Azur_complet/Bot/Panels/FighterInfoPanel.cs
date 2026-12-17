@@ -12,7 +12,8 @@ using Tool_BotProtocol.Game.Exchanges;
 namespace Outil_Azur_complet.Bot.Panels
 {
     /// <summary>
-    /// Fiche d'un combattant, fenêtre <c>PlayerInfos</c> du client 1.34 ouverte par un clic sur un portrait de la ligne de temps :
+    /// Fiche d'un combattant, fenêtre <c>PlayerInfos</c> du client 1.34 ouverte par un clic sur un portrait de la ligne de temps
+    /// (un second clic sur le même portrait la referme, <see cref="ToggleFighter"/>) :
     /// titre « Effets nom (Niv. n) » (<c>EFFECTS</c>, <c>LEVEL_SMALL</c>) et liste de ses effets, une ligne par effet comme
     /// <c>PlayerInfosEffectsItem</c> (icône <see cref="EffectIconArt"/>, nom du sort, tours restants, description ; la
     /// description du sort au survol). Le bot ajoute au-dessus ce que le client montre dans le bandeau au survol du sprite :
@@ -102,8 +103,25 @@ namespace Outil_Azur_complet.Bot.Panels
         }
 
         /// <summary>
+        /// Clic sur le portrait d'un combattant, comme <c>TimelineItem.onRelease</c> du client :
+        /// <c>loadUIComponent("PlayerInfos", …, {bForceLoad: combattant différent})</c>. La fiche affichée pour ce même combattant
+        /// se referme (composant présent sans <c>bForceLoad</c> : déchargé, rien n'est rechargé) ; sinon elle s'ouvre, ou passe à
+        /// ce combattant. Une fiche restée sous un autre volet du tiroir revient devant au lieu de se fermer. Renvoie vrai si la
+        /// fiche est affichée après l'appel (fil de l'interface).
+        /// </summary>
+        public bool ToggleFighter(int id)
+        {
+            if (id != 0 && fighterId == id && Host != null && !Host.IsDisposed && ReferenceEquals(Host.Current, this))
+            {
+                Host.Close(this);
+                return false;
+            }
+            return ShowFighter(id);
+        }
+
+        /// <summary>
         /// Ouvre la fiche d'un combattant (fil de l'interface) ; faux hors combat ou s'il est inconnu. Un second appel pour le
-        /// même combattant garde la fiche ouverte et la rafraîchit, comme <c>loadUIComponent(…, {bForceLoad: false})</c>.
+        /// même combattant garde la fiche ouverte et la rafraîchit (la bascule du clic est dans <see cref="ToggleFighter"/>).
         /// </summary>
         public bool ShowFighter(int id)
         {

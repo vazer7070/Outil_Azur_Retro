@@ -6512,7 +6512,17 @@ internal static partial class Live
                     "A garde des effets du lanceur après leur fin : " + string.Join(",", fa.GetShownEffects(se.Id).Select(e => e.EffectId + "×" + e.RemainingTurns)));
 
                 FighterInfoPanel card = await OnUi(() => screen.Panels.Get<FighterInfoPanel>()).ConfigureAwait(false);
+                // La fiche est restée sur le lanceur depuis le tour du Sac Animé : un clic sur le même portrait la referme, comme
+                // TimelineItem.onRelease (bForceLoad faux pour le même combattant) ; le clic suivant la rouvre, à jour.
+                bool shown = await OnUi(() => screen.Panels.Current == card && card.FighterId == se.Id).ConfigureAwait(false);
                 await OnUi(() => screen.Timeline.ClickFighter(se.Id)).ConfigureAwait(false);
+                if (shown)
+                {
+                    Check(await WaitOnUi(() => !screen.Panels.IsOpen(card) ? "fermée" : null, 5).ConfigureAwait(false) != null,
+                        "Un second clic sur le portrait du lanceur ne referme pas sa fiche");
+                    await OnUi(() => screen.Timeline.ClickFighter(se.Id)).ConfigureAwait(false);
+                    evidence.Add("second clic sur le portrait du lanceur : fiche refermée, puis rouverte au clic suivant");
+                }
                 Check(await WaitOnUi(() => screen.Panels.IsOpen(card) && card.FighterId == se.Id && !card.Effects.Any(tracked) ? "à jour" : null, 10).ConfigureAwait(false) != null,
                     "La fiche du lanceur montre encore ses bonus après leur fin");
                 string others = await OnUi(() => string.Join(", ", card.Effects.Select(e => FighterEffectList.DescriptionText(e)))).ConfigureAwait(false);
