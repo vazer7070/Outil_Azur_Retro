@@ -507,7 +507,7 @@ internal static partial class Live
         await Scenario("x33. Flèche Magique contre A : mode tactique au placement sans paquet, cible derrière un mur exclue et refusée, cible visible lancée (GA;300), retour au décor normal (lot X33)", 180, TacticSightAsync).ConfigureAwait(false);
         await Scenario("x9. défis d'un combat contre des monstres : Gd lus et dans la colonne de la fenêtre, « Voir la cible » → Gdi → Gf en drapeau, GdOK / GdKO dans le chat, bonus de challenges du résultat (lot X9)", 600, ChallengeFightsAsync).ConfigureAwait(false);
         await Scenario("x14. temple des guildes : Entrée → focus du chat puis ligne envoyée, Échap → carte ; plot → gn, « Créer » → gCK, onglets Maisons (gIH+) et Enclos (gIF0) sans « Rejoindre », gh / gf refusés sur place, départ gKK ; groupe : colonne, portraits, menu, suivi IC / PF+, PV → boussole effacée (lot X14)", 150, GuildColumnChatAsync).ConfigureAwait(false);
-        await Scenario("x10. bonus et invocation contre A : Guide de Bravoure (GIE112 / GA;112, durée gardée comme le serveur, boost de As), Sac Animé (GA;181, GA;999 … GTL, invoqué groupé dans la ligne de temps, fiche au clic), Accélération (GA;128), PA et PM comparés à GTM à chaque tour (lot X10)", 300, BuffsAndSummonAsync).ConfigureAwait(false);
+        await Scenario("x10. bonus et invocation contre A : bonbon en position 25 dans la barre des envoûtements, Guide de Bravoure (GIE112 / GA;112, durée gardée comme le serveur, boost de As), Sac Animé (GA;181, GA;999 … GTL, invoqué groupé dans la ligne de temps, fiche au clic), Accélération (GA;128), PA et PM comparés à GTM à chaque tour (lot X10)", 300, BuffsAndSummonAsync).ConfigureAwait(false);
         // Toujours en dernier : arrête puis redémarre le serveur de jeu (A et B restent déconnectés).
         await Scenario("x3c. serveur de jeu arrêté en pleine partie : boîte de perte de connexion, « Oui » reconnecte A (lot X3)", 360, GameStopAsync).ConfigureAwait(false);
     }
@@ -6360,6 +6360,13 @@ internal static partial class Live
     private const short BraverySpell = 147, BagSpell = 41, SpeedSpell = 55;
     private const string BuffSpells = "147;1;b,41;1;c,55;1;d";
     private const int BagMonster = 237;
+    /// <summary>
+    /// Bonbon écrit dans la base en position 25 (<c>ITEM_POS_BONBON</c> de StarLoco, une des cases de <c>UI_Buff</c>) : modèle de type
+    /// 42 (friandise) et un effet inventé au format des objets (0x7d = 125, +10). StarLoco ne retire un tour aux bonbons qu'après un
+    /// combat qui n'est pas un défi : l'objet n'est donc pas modifié par le scénario et sa ligne se supprime par SQL.
+    /// </summary>
+    private const int CandyTemplate = 989, CandySlot = 25;
+    private const string CandyStats = "7d#a#0#0#0d0+10";
 
     /// <summary>Bonus suivi pendant le combat : valeur et durée annoncées par <c>GA</c>, tour du lanceur où il a été posé.</summary>
     private sealed class TrackedBuff
@@ -6415,14 +6422,15 @@ internal static partial class Live
     }
 
     /// <summary>
-    /// Un personnage inventé (Guide de Bravoure, Sac Animé et Accélération écrits dans la base) entre sur la carte de A avec sa fenêtre
-    /// de jeu ; A le défie et passe ses tours. Tour 1 : Guide de Bravoure sur lui-même (<c>GIE112</c> et <c>GA;112</c> annoncent 2 tours,
+    /// Un personnage inventé (Guide de Bravoure, Sac Animé et Accélération écrits dans la base, bonbon en position 25) entre sur la
+    /// carte de A avec sa fenêtre de jeu : la barre des envoûtements montre la case 25 (fiche au clic, raccourci <c>BUFF</c>) ;
+    /// A le défie et passe ses tours. Tour 1 : Guide de Bravoure sur lui-même (<c>GIE112</c> et <c>GA;112</c> annoncent 2 tours,
     /// le bot en garde 3 comme <c>Fighter.addBuff</c> ; bonus de dommages égal à la colonne « boost » de <c>As</c>, visible dans l'onglet
     /// avancé de la fiche de caractéristiques), puis Sac Animé (<c>GA;181</c> puis <c>GA;999 … GTL</c> : invoqué marqué, rangé après son
     /// invocateur, portrait réduit sur le fond des invocations dans les deux fenêtres ; clic sur son portrait → fiche ; fiche et icônes
     /// d'effets du lanceur). Tour 2 : Accélération (<c>GA;128</c>, <c>GIE128</c>). À chaque début de tour, les PA et PM du bot sont ceux du
     /// dernier <c>GTM</c> ; à chaque fin de tour, les effets et bonus gardés par le bot sont comparés aux buffs du serveur (<c>As</c>,
-    /// PM de <c>GTM</c>) jusqu'à leur fin. L'abandon ferme la fiche. Compte et personnage supprimés de la base.
+    /// PM de <c>GTM</c>) jusqu'à leur fin. L'abandon ferme la fiche. Compte, personnage et bonbon supprimés de la base.
     /// </summary>
     private static async Task<string> BuffsAndSummonAsync()
     {
@@ -6435,13 +6443,19 @@ internal static partial class Live
             var evidence = new List<string>();
             LiveSession s = null;
             GameClientFullform screen = null;
+            int candyId = 640000000 + random.Next(1, 100000) * 10;
+            bool candyWritten = false, optionChanged = false;
             try
             {
                 Cell place = FreeCellNear(a, 2, 6);
                 Check(place != null, "Aucune cellule libre près de A pour le lanceur");
                 InventedCharacter invented = Invent(db, schema, a.Id, a.MapId, place.CellID, 10000, created);
-                Sql(db, "UPDATE " + schema + ".players SET spells = @spells WHERE id = @id AND account = @account",
-                    "@spells", BuffSpells, "@id", invented.Id, "@account", invented.Guid);
+                Sql(db, "INSERT INTO " + schema + ".`world.entity.objects` (id, template, quantity, position, stats, puit) VALUES (@id, @template, 1, @position, @stats, 0)",
+                    "@id", candyId, "@template", CandyTemplate, "@position", CandySlot, "@stats", CandyStats);
+                candyWritten = true;
+                Sql(db, "UPDATE " + schema + ".players SET spells = @spells, objets = @objets WHERE id = @id AND account = @account",
+                    "@spells", BuffSpells, "@objets", candyId.ToString(CultureInfo.InvariantCulture) + "|", "@id", invented.Id, "@account", invented.Guid);
+                Journal("[test] bonbon " + CandyTemplate + " (objet " + candyId + ", position " + CandySlot + ", " + CandyStats + ") écrit pour " + invented.Name);
                 s = new LiveSession("E", invented.Login, invented.Password);
                 evidence.Add(await EnterExistingAsync(s, invented.Id, invented.Name, a.MapId, started =>
                     started.Account.Game.character.Player_Selection += () => OnUi(() => { if (screen == null) { screen = OpenScreen(started); screen.Show(); } })).ConfigureAwait(false));
@@ -6452,9 +6466,37 @@ internal static partial class Live
                     "La fenêtre de jeu du lanceur ne s'est pas ouverte");
                 Check(await a.Until(() => a.Map.GetActor(se.Id) != null, 10).ConfigureAwait(false) && await se.Until(() => se.Map.GetActor(a.Id) != null, 10).ConfigureAwait(false),
                     "A et le lanceur ne se voient pas sur la carte " + a.MapId);
-                // Hors combat : aucune fiche de combattant, aucun objet en position 20 à 27, donc pas de barre des envoûtements.
-                Check(await OnUi(() => !screen.Panels.Get<FighterInfoPanel>().ShowFighter(se.Id) && screen.Buffs != null && !screen.Buffs.Visible && screen.Buffs.Slots.Count == 0).ConfigureAwait(false),
-                    "Fiche de combattant ouverte hors combat, ou barre des envoûtements montrée sans objet en position 20 à 27");
+                // Hors combat : aucune fiche de combattant.
+                Check(await OnUi(() => !screen.Panels.Get<FighterInfoPanel>().ShowFighter(se.Id)).ConfigureAwait(false), "Fiche de combattant ouverte hors combat");
+                // Barre des envoûtements : le bonbon de la position 25 arrive dans ASK ; une case, à l'abscisse de _ctr25.
+                Tool_BotProtocol.Game.Perso.Inventory.InventoryObjects candy = null;
+                Check(await se.Until(() => (candy = se.Account.Game.character.Inventory.GetByInventoryId((uint)candyId)) != null && (int)candy.position == CandySlot, 10).ConfigureAwait(false),
+                    "Le bot ne lit pas le bonbon " + candyId + " en position " + CandySlot + " (ASK) : " + (candy == null ? "absent" : "position " + (int)candy.position));
+                BuffBar bar = await OnUi(() => screen.Buffs).ConfigureAwait(false);
+                Check(await WaitOnUi(() => bar.Visible && bar.Slots.Count == 1 && bar.Slots[0].Position == CandySlot && bar.Slots[0].Item.Inventory_ID == (uint)candyId
+                    && bar.Size == new Size(BuffBar.CellSize, BuffBar.CellSize) ? "barre" : null, 10).ConfigureAwait(false) != null,
+                    "La barre des envoûtements ne montre pas la case 25 : " + await OnUi(() => bar.Visible + ", " + string.Join(" ", bar.Slots.Select(slot => slot.Position + "@" + slot.Bounds))).ConfigureAwait(false));
+                string[] candyTip = BuffBar.Describe(candy).Split('\n');
+                Check(candyTip.Length == 2 && candyTip[0] == candy.Name && candy.ID == CandyTemplate && candy.Name.Length > 0 && candyTip[1].Contains("10"),
+                    "Infobulle de la case 25 : " + string.Join(" / ", candyTip));
+                // Clic : fiche de l'objet sous la case ; second clic : refermée. Raccourci BUFF : barre cachée puis remontrée, sans paquet.
+                int sentBeforeBar = se.SentCount;
+                Check(await OnUi(() => bar.ClickSlot(CandySlot) && bar.Details != null && bar.Details.InventoryId == (uint)candyId && bar.DetailView != null && bar.DetailView.Visible
+                    && bar.DetailView.Top == bar.Bottom + BuffBar.DetailGap && bar.DetailView.Lines.Any(line => line == candyTip[1])).ConfigureAwait(false),
+                    "Le clic sur la case 25 n'ouvre pas la fiche du bonbon sous la barre");
+                await Capture("27-reel-x10-envoutement", screen).ConfigureAwait(false);
+                Check(await OnUi(() => bar.ClickSlot(CandySlot) && bar.Details == null && !bar.DetailView.Visible).ConfigureAwait(false), "Un second clic sur la case 25 ne referme pas la fiche");
+                optionChanged = true;
+                Check(await OnUi(() => screen.ProcessShortcut(Keys.Subtract | Keys.Shift)).ConfigureAwait(false)
+                    && await WaitOnUi(() => !bar.Visible && !screen.Options.Buff && bar.Slots.Count == 1 ? "cachée" : null, 5).ConfigureAwait(false) != null,
+                    "Le raccourci BUFF ne cache pas la barre des envoûtements");
+                Check(await OnUi(() => screen.ProcessShortcut(Keys.Subtract | Keys.Shift)).ConfigureAwait(false)
+                    && await WaitOnUi(() => bar.Visible && screen.Options.Buff ? "montrée" : null, 5).ConfigureAwait(false) != null,
+                    "Le raccourci BUFF ne remontre pas la barre des envoûtements");
+                Check(!se.SentSince(sentBeforeBar).Any(p => p.StartsWith("O", StringComparison.Ordinal)),
+                    "La barre des envoûtements, sa fiche ou le raccourci BUFF ont envoyé un paquet d'objet : " + string.Join(" ", se.SentSince(sentBeforeBar)));
+                evidence.Add("bonbon " + CandyTemplate + " en position " + CandySlot + " lu dans ASK : case 25 de la barre des envoûtements (« " + string.Join(" / ", candyTip)
+                    + " »), fiche sous la case au clic, raccourci BUFF (cachée puis montrée), aucun paquet d'objet envoyé");
 
                 int markA = a.ReceivedCount, markE = se.ReceivedCount;
                 var challenge = await a.Account.Game.Interactions.MapActions.ChallengeAsync(se.Id).ConfigureAwait(false);
@@ -6471,6 +6513,10 @@ internal static partial class Live
                 await ReadyAsync(se, markE).ConfigureAwait(false);
                 await ReadyAsync(a, markA).ConfigureAwait(false);
                 await a.Expect("GS", "GS (début du combat)", 30, markA).ConfigureAwait(false);
+                // En combat la barre reste (le client ne décharge UI_Buff qu'avec l'option), sans recouvrir la ligne de temps.
+                Check(await WaitOnUi(() => screen.Timeline.Visible && bar.Visible && bar.Slots.Count == 1 && !bar.Bounds.IntersectsWith(screen.Timeline.Bounds) ? "placée" : null, 10).ConfigureAwait(false) != null,
+                    "En combat, la barre des envoûtements est cachée ou recouvre la ligne de temps : " + await OnUi(() => bar.Visible + " " + bar.Bounds + " / " + screen.Timeline.Bounds).ConfigureAwait(false));
+                evidence.Add("GS : barre des envoûtements gardée en combat, hors de la ligne de temps");
 
                 var state = new BuffFight { PreviousMark = markE };
                 bool done = false;
@@ -6540,8 +6586,16 @@ internal static partial class Live
             }
             finally
             {
-                if (screen != null) await OnUi(() => { if (!screen.IsDisposed) { screen.Close(); screen.Dispose(); } }).ConfigureAwait(false);
+                if (screen != null) await OnUi(() => { if (!screen.IsDisposed) { if (optionChanged && !screen.Options.Buff) screen.Options.Buff = true; screen.Close(); screen.Dispose(); } }).ConfigureAwait(false);
                 await ForgetAsync(db, schema, s == null ? new LiveSession[0] : new[] { s }, created).ConfigureAwait(false);
+                if (candyWritten)
+                    try
+                    {
+                        int rows = Sql(db, "DELETE FROM " + schema + ".`world.entity.objects` WHERE id = @id AND template = @template", "@id", candyId, "@template", CandyTemplate);
+                        long left = Convert.ToInt64(Scalar(db, "SELECT COUNT(*) FROM " + schema + ".`world.entity.objects` WHERE id = @id", "@id", candyId), CultureInfo.InvariantCulture);
+                        Journal("[test] bonbon " + candyId + (rows > 0 ? " supprimé de la base" : " déjà absent de la base") + " ; relecture : " + left + " ligne(s)");
+                    }
+                    catch (Exception error) { Journal("!! [test] suppression du bonbon " + candyId + " impossible : " + error.Message); }
             }
         }
     }
