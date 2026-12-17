@@ -279,6 +279,161 @@ internal static class BotFightProtocolSmoke
         Check(fight.Challenges[0].Name == "Volontaire de test", "Challenge names depend on the loaded client texts");
     }
 
+    /// <summary>
+    /// Bonus temporaires, fiche et invoqués (lot X10), au tour du personnage 42 : <c>GA;112</c> / <c>117</c> / <c>116</c> lus comme
+    /// <c>CharacteristicsManager</c> (somme signée par caractéristique), texte du journal comme <c>Effect.description</c>, résistances
+    /// du <c>GM</c> ou de <c>monsters.xml</c> avec les esquives 160 / 161, durée d'au moins 63 tours infinie, <c>GIE</c> + <c>GA</c>
+    /// sans doublon dans la fiche, nom d'état de <c>states.xml</c>, drapeau d'invoqué de <c>GA;181</c> / <c>147</c> (types -1 et -2
+    /// seulement) et invocateur de <c>GA;180</c>. Les textes sont des fichiers synthétiques au format de lang2xml.py.
+    /// </summary>
+    private static async Task BuffsAsync(Accounts account, Socket peer, Fights fight)
+    {
+        LangData.Clear();
+        Check(fight.IsMyTurn && !fight.IsActionPending, "Buff section must start on the own turn");
+        await Feed(account, "GA;132;42;42"); await Feed(account, "GA;132;42;-7");
+        Check(fight.Effects.Count == 0, "Effects left before the buff section: " + fight.Effects.Count);
+        int rangeBefore = fight.RangeBonus;
+
+        // Sans textes du client : aucune caractéristique connue, donc aucun bonus ; le journal garde le texte de repli des objets.
+        await Feed(account, "GA;112;42;42,5,3");
+        Check(fight.GetModerator(42, Fights.DamagesCharacteristic) == 0 && fight.GetModerators(42).Count == 0, "Moderator without client texts");
+        Check(LastJournal(fight) == "Synthetic : Effet 112 : 5 (3 tours).", "GA;112 journal without texts: " + LastJournal(fight));
+        await Feed(account, "GA;132;42;42");
+
+        string lang = Path.Combine(TestPaths.Work, "x10-lang");
+        Directory.CreateDirectory(lang);
+        foreach (string old in Directory.GetFiles(lang, "*.xml")) File.Delete(old);
+        WriteLang(lang, "effects", "<entree table=\"E\" id=\"112\" c=\"16\" d=\"+#1{~1~2 à }#2 dommages de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"116\" c=\"19\" d=\"-#1{~1~2 à -}#2 portée de test\" j=\"true\" o=\"-\" />\n"
+            + "<entree table=\"E\" id=\"117\" c=\"19\" d=\"+#1{~1~2 à }#2 portée de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"138\" c=\"17\" d=\"+#1{~1~2 à }#2 % de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"149\" c=\"38\" d=\"Apparence de test\" o=\"\" />\n"
+            + "<entree table=\"E\" id=\"160\" c=\"27\" d=\"+#1{~1~2 à }#2 esquive PA de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"161\" c=\"28\" d=\"+#1{~1~2 à }#2 esquive PM de test\" j=\"true\" o=\"+\" />\n"
+            + "<entree table=\"E\" id=\"163\" c=\"28\" d=\"-#1{~1~2 à -}#2 esquive PM de test\" j=\"true\" o=\"-\" />\n"
+            + "<entree table=\"E\" id=\"666\" c=\"-1\" d=\"NOTHING\" o=\"\" />");
+        WriteLang(lang, "states", "<entree table=\"ST\" id=\"8\" n=\"Porté de test\" p=\"0\" />");
+        WriteLang(lang, "monsters", "<monstre id=\"102\" nom=\"Invoqué de test\" gfx=\"1200\" race=\"0\" alignement=\"-1\" expulsable=\"false\">"
+            + "<grade n=\"2\" ap=\"5\" niveau=\"14\" lp=\"40\" mp=\"2\" resistances=\"30,0,-10,7,-45,16,16\" /></monstre>");
+        WriteLang(lang, "spells", "<sort id=\"10\" nom=\"Sort de test\" description=\"Description de test.\" />");
+        WriteLang(lang, "lang", "<texte cle=\"TURNS\" valeur=\"tours de test\" />\n<texte cle=\"TURN\" valeur=\"tour de test\" />\n"
+            + "<texte cle=\"LAST_TURN\" valeur=\"dernier tour de test\" />\n<texte cle=\"INFINIT\" valeur=\"Infini de test\" />");
+        Check(LangData.Load(lang) == 5, "Synthetic X10 texts not loaded: " + string.Join(" / ", LangData.LoadWarnings));
+        try
+        {
+            // GA;112 (dommages, c = 16) : deux lancers de même durée fusionnent ; le journal suit Effect.description (durée annoncée).
+            // Posé pendant le tour de sa cible, l'effet garde un tour de plus, comme Fighter.addBuff de StarLoco (canPlay ? durée + 1).
+            await Feed(account, "GA;112;42;42,5,3");
+            Check(LastJournal(fight) == "Synthetic : +5 dommages de test (3 tours de test).", "GA;112 journal: " + LastJournal(fight));
+            await Feed(account, "GA;112;42;42,2,3");
+            Check(fight.GetModerator(42, Fights.DamagesCharacteristic) == 7 && fight.GetEffects(42).Count == 1 && fight.GetEffects(42)[0].RemainingTurns == 4,
+                "GA;112 moderators not summed or duration of a buff posed during the target's turn");
+            // Sur un autre combattant (ce n'est pas son tour), la durée annoncée est gardée telle quelle.
+            await Feed(account, "GA;116;42;-7,1,1");
+            FightEffect foreign = fight.GetEffects(-7).Single();
+            Check(foreign.RemainingTurns == 1 && foreign.RemainingText(true) == "dernier tour de test" && foreign.RemainingText(false) == "1 tour de test"
+                && fight.GetModerator(-7, 19) == -1, "GA;116 on a fighter who is not playing: " + foreign.RemainingTurns);
+            await Feed(account, "GA;132;42;-7");
+            // GA;117 (+ portée) et GA;116 (- portée, opérateur « - ») : la somme signée sert à la visée.
+            await Feed(account, "GA;117;42;42,2,2"); await Feed(account, "GA;116;-7;42,1,1");
+            Check(LastJournal(fight) == "Synthetic : -1 portée de test (1 tour de test).", "GA;116 journal: " + LastJournal(fight));
+            Check(fight.GetModerator(42, 19) == 1 && fight.RangeBonus == rangeBefore + 1, "Signed range moderator: " + fight.GetModerator(42, 19));
+            Check(fight.GetModerators(42).Select(pair => pair.Key + "=" + pair.Value).SequenceEqual(new[] { "16=7", "19=1" }),
+                "GetModerators: " + string.Join(",", fight.GetModerators(42).Select(pair => pair.Key + "=" + pair.Value)));
+            // L'apparence (149) reste un effet mais ne compte dans aucune caractéristique ; un autre combattant n'a aucun bonus.
+            await Feed(account, "GA;149;42;42,10,20,2");
+            Check(fight.GetModerator(42, 38) == 0 && fight.GetModerators(-7).Count == 0 && fight.GetModerator(999, 16) == 0, "Appearance or foreign moderators");
+
+            // Textes d'un effet : durée (dernier tour, infini dès 63 tours), sort d'origine, effet sans texte.
+            FightEffect range = fight.GetEffects(42).Single(effect => effect.EffectId == 116);
+            Check(range.Characteristic == 19 && range.Operator == "-" && range.SignedValue == -1 && range.RemainingTurns == 2 && range.RemainingText(true) == "2 tours de test"
+                && range.DescribeValue() == "-1 portée de test" && range.SpellName == "", "Effect texts");
+            await Feed(account, "GA;138;42;-7,1,63"); await Feed(account, "GA;138;42;-7,1,-1");
+            FightEffect endless = fight.GetEffects(-7).Single();
+            Check(endless.IsInfinite && endless.RemainingTurns == -1 && endless.Param1 == 2 && endless.Describe() == "+2 % de test (Infini de test)",
+                "63 turns must be infinite and merge with -1: " + endless.Describe());
+            await Feed(account, "GIE666;43;1;;;;2;10");
+            FightEffect silent = fight.GetEffects(43).Single();
+            Check(silent.Describe() == "" && silent.DescribeValue() == "" && silent.SpellName == "Sort de test" && silent.SpellDescription == "Description de test.",
+                "Effect without text or spell texts");
+
+            // Fiche : les effets GIE, puis les effets GA sans jumeau GIE de même numéro (StarLoco envoie les deux pour un bonus).
+            await Feed(account, "GIE112;42;7;;;;3;10");
+            IReadOnlyList<FightEffect> shown = fight.GetShownEffects(42);
+            Check(shown.Count == 4 && shown[0].Source == FightEffectSource.EffectPacket && shown[0].EffectId == 112 && shown[0].RemainingTurns == 4
+                && shown[0].SpellName == "Sort de test" && shown.Skip(1).All(effect => effect.Source == FightEffectSource.GameAction)
+                && shown.Skip(1).Select(effect => effect.EffectId).OrderBy(id => id).SequenceEqual(new[] { 116, 117, 149 }),
+                "GetShownEffects: " + string.Join(",", shown.Select(effect => effect.Source + ":" + effect.EffectId)));
+            Check(fight.GetShownEffects(999).Count == 0, "Shown effects of an unknown fighter");
+
+            // Résistances : GM d'un joueur (champs 17 à 23, niveau au champ 8), monstre par son grade de monsters.xml.
+            await Feed(account, "GM|+6;1;0;43;Ally;1;10^100;0;25;0,0,0,43;-1;-1;-1;,,,,;50;6;3;1;2;3;4;5;6;7;0;");
+            CombatFighter ally = fight.Fighters[43];
+            Check(ally.Level == 25 && ally.BaseResistances.SequenceEqual(new[] { 1, 2, 3, 4, 5, 6, 7 }) && !ally.IsSummoned && ally.SummonerId == 0,
+                "Player GM level or resistances");
+            await Feed(account, "GM|+14;1;0;-9;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;40;5;2;1");
+            CombatFighter monster = fight.Fighters[-9];
+            Check(monster.TemplateId == 102 && monster.Grade == 2 && monster.Level == 14 && !monster.IsSummoned
+                && monster.BaseResistances.SequenceEqual(new[] { 30, 0, -10, 7, -45, 16, 16 }), "Monster grade level or resistances");
+            Check(fight.Fighters[-7].BaseResistances == null && fight.GetResistances(-7) == null && fight.GetResistances(999) == null,
+                "Resistances invented for a monster without texts");
+            // Seules les esquives PA / PM (caractéristiques 27 et 28) suivent les effets, comme le getter resistances du client.
+            await Feed(account, "GA;160;42;-9,10,2"); await Feed(account, "GA;161;42;-9,4,2"); await Feed(account, "GA;163;42;-9,1,2");
+            Check(fight.GetResistances(-9).SequenceEqual(new[] { 30, 0, -10, 7, -45, 26, 19 }) && fight.Fighters[-9].BaseResistances[5] == 16,
+                "Dodge moderators: " + string.Join(",", fight.GetResistances(-9)));
+            await Feed(account, "GM|+6;1;0;43;Ally;1;10^100;0;x;0,0,0,43;-1;-1;-1;,,,,;50;6;3;1;2;x;4;5;6;7;0;");
+            Check(fight.Fighters[43].Level == 25 && fight.Fighters[43].BaseResistances.SequenceEqual(new[] { 1, 2, 3, 4, 5, 6, 7 }), "Malformed GM fields applied");
+
+            // États : nom de states.xml dans le journal, numéro pour un état sans texte.
+            await Feed(account, "GA;950;42;-9,8,1"); Check(LastJournal(fight).EndsWith(" entre dans l’état Porté de test.", StringComparison.Ordinal), "State name: " + LastJournal(fight));
+            await Feed(account, "GA;950;42;-9,5,1"); Check(LastJournal(fight).EndsWith("l’état 5.", StringComparison.Ordinal), "State without text: " + LastJournal(fight));
+            Check(Fights.GetStateName(8) == "Porté de test" && Fights.GetStateName(77) == "77", "GetStateName");
+
+            // Invoqués : GA;181 (monstre) pose le drapeau et l'invocateur ; GA;180 (double, type de classe) seulement l'invocateur ;
+            // GA;185 rien ; GA;147 (retour au combat d'un type -2) pose le drapeau sans invocateur, comme onMovement(…, true).
+            // Le nom résolu finit par une espace, comme certains noms de monsters.xml : le journal ne la garde pas avant le point.
+            Tool_BotProtocol.Game.Monstres.Monstres.ClientNameResolver = template => template == 102 ? "Invoqué de test " : null;
+            await Feed(account, "GA;181;42;+15;1;0;-10;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;40;5;2;0");
+            Tool_BotProtocol.Game.Monstres.Monstres.ClientNameResolver = null;
+            CombatFighter summon = fight.Fighters[-10];
+            Check(summon.IsSummoned && summon.SummonerId == 42 && summon.Level == 14 && fight.IsFighterSummoned(-10) && summon.Team == 0, "GA;181 summoned flag");
+            Check(LastJournal(fight).EndsWith(" invoque Invoqué de test.", StringComparison.Ordinal), "GA;181 journal must trim the monster name: « " + LastJournal(fight) + " »");
+            await Feed(account, "GA;180;42;+16;1;0;-11;Synthetic;1;10^100;0;10;0,0,0,0;-1;-1;-1;,,,,;50;6;3;0;0;0;0;0;0;0;0;");
+            CombatFighter clone = fight.Fighters[-11];
+            Check(!clone.IsSummoned && clone.SummonerId == 42 && clone.Level == 10 && clone.Type == 1, "GA;180 double must keep its class type");
+            await Feed(account, "GA;185;43;+17;1;0;-12;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;40;5;2;1");
+            Check(fight.Fighters.ContainsKey(-12) && !fight.Fighters[-12].IsSummoned && fight.Fighters[-12].SummonerId == 0, "GA;185 marked as a summon");
+            await Feed(account, "GA;147;43;+14;1;0;-9;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;40;5;2;1");
+            Check(fight.Fighters[-9].IsSummoned && fight.Fighters[-9].SummonerId == 0 && !fight.IsFighterSummoned(999), "GA;147 flag");
+            // Le drapeau survit à un GM de mise à jour ; une copie des combattants ne partage pas le tableau des résistances.
+            await Feed(account, "GM|+15;3;0;-10;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;35;5;2;0");
+            Check(fight.Fighters[-10].IsSummoned && fight.Fighters[-10].Life == 35, "Summoned flag lost on a GM update");
+            fight.Fighters[-10].BaseResistances[0] = 99;
+            Check(fight.Fighters[-10].BaseResistances[0] == 30, "Fighter snapshots share their resistances");
+            await Feed(account, "GA;181;42;+15;1;0;x;102;-2"); await Feed(account, "GA;180;42;"); await Feed(account, "GA;112;42;42,5"); await Feed(account, "GA;112;42;x,5,3");
+            // -8 est l'invoqué du GA;181 joué plus haut (mort depuis) : le drapeau reste sur un combattant mort, comme dans le client.
+            Check(fight.Fighters.Where(pair => pair.Value.IsSummoned).Select(pair => pair.Key).OrderBy(id => id).SequenceEqual(new[] { -10, -9, -8 }),
+                "Malformed summon applied: " + string.Join(",", fight.Fighters.Where(pair => pair.Value.IsSummoned).Select(pair => pair.Key)));
+
+            // Fin des effets : au GTS qui suit le tour du porteur ; les bonus disparaissent avec eux. Posés pendant le tour de 42,
+            // GA;116 (1 tour annoncé) dure encore son tour suivant et GA;117 (2 tours) les deux suivants, comme le buff de StarLoco.
+            await Feed(account, "GTF42"); await Feed(account, "GTS-7|30000");
+            Check(fight.GetModerator(42, 19) == 1 && fight.GetEffects(42).Single(effect => effect.EffectId == 116).RemainingText(true) == "dernier tour de test"
+                && fight.GetEffects(42).Single(effect => effect.EffectId == 117).RemainingTurns == 2, "Moderators after the turn they were posed in");
+            await Feed(account, "GTF-7"); await Feed(account, "GTS42|30000"); await Feed(account, "GTF42"); await Feed(account, "GTS-7|30000");
+            Check(fight.GetModerator(42, 19) == 2 && fight.GetEffects(42).All(effect => effect.EffectId != 116)
+                && fight.GetEffects(42).Single(effect => effect.EffectId == 117).RemainingText(true) == "dernier tour de test", "Expired moderator kept");
+            await Feed(account, "GTF-7"); await Feed(account, "GTS42|30000"); await Feed(account, "GTF42"); await Feed(account, "GTS-7|30000");
+            Check(fight.GetModerator(42, 19) == 0 && fight.RangeBonus == rangeBefore && fight.GetModerator(42, Fights.DamagesCharacteristic) == 7, "Range moderator after its last turn");
+            // GA;132 retire tous les effets de la cible (terminateAllEffects des deux gestionnaires du client).
+            await Feed(account, "GA;132;-7;42");
+            Check(fight.GetModerators(42).Count == 0 && fight.GetShownEffects(42).Count == 0, "GA;132 kept moderators");
+            await Feed(account, "GTF-7"); await Feed(account, "GTS42|30000");
+            Check(fight.IsMyTurn && peer.Available == 0, "Buff section must end on the own turn without sending anything");
+        }
+        finally { LangData.Clear(); }
+    }
+
     private static void CheckParsers()
     {
         List<int> order; int actor, duration; int? table;
@@ -442,10 +597,10 @@ internal static class BotFightProtocolSmoke
                     await Feed(account, "GA;108;42;-7,10"); Check(fight.Fighters[-7].Life == 55, "GA;108 heal");
                     await Feed(account, "GA;100;42;-7,0"); Check(fight.Fighters[-7].Life == 55 && LastJournal(fight).Contains("aucun PV"), "GA;100 without change");
 
-                    // Characteristic buffs, AP/MP.
+                    // Characteristic buffs, AP/MP. Posed during the target's own turn: one more turn than announced, like StarLoco's Fighter.addBuff (lot X10).
                     await Feed(account, "GA;117;42;42,2,3"); await Feed(account, "GA;117;42;42,2");
                     FightEffect buff = fight.GetEffects(42).Single();
-                    Check(buff.EffectId == 117 && buff.Source == FightEffectSource.GameAction && buff.Param1 == 2 && buff.RemainingTurns == 3 && buff.CasterId == "42",
+                    Check(buff.EffectId == 117 && buff.Source == FightEffectSource.GameAction && buff.Param1 == 2 && buff.RemainingTurns == 4 && buff.CasterId == "42",
                         "Characteristic GA buff");
                     await Feed(account, "GA;116;42;-7,-1,-1"); Check(fight.GetEffects(-7).Single().RemainingTurns == -1, "Infinite GA buff");
                     await Feed(account, "GA;101;42;-7,-2,1"); Check(fight.Fighters[-7].ActionPoints == 2 && LastJournal(fight).Contains("perd 2 PA"), "GA;101 AP loss");
@@ -518,6 +673,7 @@ internal static class BotFightProtocolSmoke
 
                     await ChallengesAsync(account, peer, fight);
                     await CloseCombatAsync(account, peer, fight);
+                    await BuffsAsync(account, peer, fight);
 
                     // Abandon (GQ) then PvM result.
                     CombatActionResult giveUp = await fight.GiveUpAsync();

@@ -60,6 +60,7 @@ namespace Outil_Azur_complet.Bot
         private ChallengeMenu challengeMenu;
         private ChallengePanel challengePanel;
         private PartyColumn partyColumn;
+        private BuffBar buffBar;
         private OptionsForm optionsWindow;
         private string actionFeedback;
         private DateTime actionFeedbackUntil;
@@ -91,6 +92,8 @@ namespace Outil_Azur_complet.Bot
         public MapControl Map => mapControl;
         /// <summary>Colonne du groupe (<c>UI_Party</c>) posée sur le bord droit de la carte, visible tant que le personnage est en groupe.</summary>
         public PartyColumn PartyColumn => partyColumn;
+        /// <summary>Barre des envoûtements (<c>UI_Buff</c>, lot X10) : objets en position 20 à 27, en haut à droite de la carte.</summary>
+        public BuffBar Buffs => buffBar;
         /// <summary>Hauteur du bandeau bas quand le chat est réduit.</summary>
         public const int HudHeight = 112;
         /// <summary>Hauteur de la barre d'état en haut de la fenêtre.</summary>
@@ -130,6 +133,7 @@ namespace Outil_Azur_complet.Bot
             root.Controls.Add(mapArea, 0, 1);
             BuildDrawer(mapArea);
             BuildPartyColumn();
+            BuildBuffBar();
 
             hud = new HudPanel { Dock = DockStyle.Fill };
             root.Controls.Add(hud, 0, 2);
@@ -237,7 +241,7 @@ namespace Outil_Azur_complet.Bot
             drawer.PanelShown += (s,e) => { LayoutDrawer(); banner?.RequestRefresh(); };
             drawer.PanelClosed += (s,e) => { LayoutPartyColumn(); banner?.RequestRefresh(); };
             foreach (IGamePanel panel in new IGamePanel[] { new StatsPanel(), new InventoryPanel(), new SpellsPanel(), new JobsPanel(),
-                new JournalPanel(), new DialoguePanel(), new ZaapsPanel(), new ShopPanel(), new ExchangePanel(), new StoragePanel(), new FightsListPanel(), new ZaapiPanel(), new KeyCodePanel(), new DocumentPanel(), new PartyPanel(), new FriendsPanel(), new CommandsHelpPanel(), new FightResultPanel(), new MerchantPanel(), new HouseIndoorPanel(), new WorldMapPanel(), new GuildPanel(), new CollectorPanel(), new AuctionBuyPanel(), new AuctionSellPanel(), new ConquestPanel(), new PrismTravelPanel(), new CraftPanel(), new CrafterListPanel(), new MountPanel(), new PaddockPanel(), new QuestsPanel(), new PetsExchangePanel(), new CraftSecurePanel() })
+                new JournalPanel(), new DialoguePanel(), new ZaapsPanel(), new ShopPanel(), new ExchangePanel(), new StoragePanel(), new FightsListPanel(), new ZaapiPanel(), new KeyCodePanel(), new DocumentPanel(), new PartyPanel(), new FriendsPanel(), new CommandsHelpPanel(), new FightResultPanel(), new MerchantPanel(), new HouseIndoorPanel(), new WorldMapPanel(), new GuildPanel(), new CollectorPanel(), new AuctionBuyPanel(), new AuctionSellPanel(), new ConquestPanel(), new PrismTravelPanel(), new CraftPanel(), new CrafterListPanel(), new MountPanel(), new PaddockPanel(), new QuestsPanel(), new PetsExchangePanel(), new CraftSecurePanel(), new FighterInfoPanel() })
                 drawer.Register(panel);
             host.Controls.Add(drawer); drawer.BringToFront();
             host.Resize += (s,e) => LayoutDrawer(); LayoutDrawer();
@@ -287,6 +291,36 @@ namespace Outil_Azur_complet.Bot
             var place = new Point(Math.Max(0, right - partyColumn.Width), top);
             if (partyColumn.Location != place) partyColumn.Location = place;
             if (partyColumn.Visible) partyColumn.BringToFront();
+            LayoutBuffBar();
+        }
+
+        /// <summary>Écart entre le bord droit de <c>UI_Buff</c> (x 670) et celui de <c>UI_Party</c> (x 743) sur la scène du client.</summary>
+        private const int BuffBarRightMargin = 73;
+
+        /// <summary>Barre des envoûtements du client (<c>UI_Buff</c>, lot X10), liée à l'inventaire du compte et à l'option « Buff ».</summary>
+        private void BuildBuffBar()
+        {
+            buffBar = new BuffBar { ShowBuffs = options.Buff };
+            buffBar.SizeChanged += OnBuffBarMoved; buffBar.VisibleChanged += OnBuffBarMoved;
+            mapArea.Controls.Add(buffBar);
+            buffBar.Bind(ActualCompte);
+            LayoutBuffBar();
+        }
+
+        private void OnBuffBarMoved(object sender, EventArgs e) => LayoutBuffBar();
+
+        /// <summary>
+        /// Place la barre des envoûtements comme <c>UI_Buff</c> (y 0, bord droit en x 670 sur la scène de 742 px) : en haut de la carte,
+        /// à gauche de la colonne du groupe et du volet ouvert, sous la ligne de temps du combat quand elle passe au même endroit.
+        /// </summary>
+        private void LayoutBuffBar()
+        {
+            if (buffBar == null || buffBar.IsDisposed || mapArea == null) return;
+            int right = (drawer != null && drawer.Current != null && drawer.Visible ? drawer.Left - 4 : mapArea.ClientSize.Width - 6) - BuffBarRightMargin;
+            int top = 4;
+            if (timeline != null && timeline.Visible && timeline.Right > right - BuffBar.BarWidth && timeline.Left < right) top = timeline.Bottom + 4;
+            buffBar.Place(right, top);
+            if (buffBar.Visible) buffBar.BringToFront();
         }
         private void ShowPanel<T>() where T : class, IGamePanel => drawer.Show(drawer.Get<T>());
         private Button MiniButton(string title, EventHandler click, int width)
@@ -374,6 +408,7 @@ namespace Outil_Azur_complet.Bot
                 chatPanel.Censor = options.CensorshipFilter ? (Func<string, string>)CensorText : null;
                 chatPanel.FightInfos = options.ChatEffects;
             }
+            if (buffBar != null) buffBar.ShowBuffs = options.Buff;
         }
 
         /// <summary>Qualité Flash → rendu de la carte : faible = basse, moyenne = moyenne, haute et meilleure = haute.</summary>
@@ -446,6 +481,8 @@ namespace Outil_Azur_complet.Bot
                 case "SPRITEINFOS": options.Toggle("SpriteInfos"); return true;
                 case "COORDS": options.Toggle("MapInfos"); return true;
                 case "TOGGLE_FIGHT_INFOS": options.Toggle("ChatEffects"); return true;
+                // Raccourci BUFF du client (Maj + « - » du pavé) : setOption("Buff") sans valeur, c'est-à-dire la bascule.
+                case "BUFF": options.Toggle("Buff"); return true;
                 case "MAXI": if (chatPanel != null) chatPanel.Expanded = true; return true;
                 case "MINI": if (chatPanel != null) chatPanel.Expanded = false; return true;
                 case "FULLSCREEN": ToggleFullScreen(); return true;
@@ -616,11 +653,41 @@ namespace Outil_Azur_complet.Bot
             fightOptions.Place();
             mapArea.Resize += LayoutFightControls;
             timeline.VisibleChanged += OnPartyColumnMoved; timeline.SizeChanged += OnPartyColumnMoved;
+            timeline.FighterClicked += OnTimelineFighterClicked; timeline.FighterHovered += OnTimelineFighterHovered;
             timeline.Bind(ActualCompte); fightOptions.Bind(ActualCompte); challengeMenu.Bind(ActualCompte); challengePanel.Bind(ActualCompte);
             var fight = ActualCompte.Game?.Fight;
             if (fight != null) fight.FlagReceived += OnFlagReceived;
         }
         private void LayoutFightControls(object sender, EventArgs e) { timeline?.Center(); challengeMenu?.Place(); challengePanel?.Place(); }
+
+        /// <summary>
+        /// Clic sur un portrait de la ligne de temps, comme <c>TimelineItem.onRelease</c> : pendant la visée d'un sort ou du corps à
+        /// corps, le clic vaut un clic sur le combattant (cellule visée) ; puis sa fiche <c>PlayerInfos</c> s'ouvre dans le tiroir,
+        /// ou se referme si elle montrait déjà ce combattant (<see cref="FighterInfoPanel.ToggleFighter"/>).
+        /// </summary>
+        private void OnTimelineFighterClicked(object sender, TimelineEntry entry)
+        {
+            if (uiReleased || entry == null) return;
+            var fight = ActualCompte.Game?.Fight;
+            CombatFighter fighter = null;
+            if (fight != null && fight.IsInFight) fight.Fighters.TryGetValue(entry.FighterId, out fighter);
+            if (fighter != null && fighter.CellId >= 0 && mapControl != null && mapControl.SelectedSpellId.HasValue)
+                ObserveCellAction(mapControl.HandleCellActionAsync(fighter.CellId));
+            drawer?.Get<FighterInfoPanel>()?.ToggleFighter(entry.FighterId);
+        }
+
+        private void ObserveCellAction(Task action)
+        {
+            action?.ContinueWith(task => { string message = task.Exception?.GetBaseException().Message; if (message != null) BotUi.OnUi(this, () => { if (!uiReleased) ShowActionFeedback(message); }); },
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        /// <summary>Survol d'un portrait (<c>TimelineItem.onRollOver</c> : <c>showEffects(true)</c>) : la carte montre les icônes des effets du combattant.</summary>
+        private void OnTimelineFighterHovered(object sender, TimelineEntry entry)
+        {
+            if (uiReleased || mapControl == null || mapControl.IsDisposed) return;
+            mapControl.EffectsFighterId = entry?.FighterId;
+        }
         private void ToggleFullScreen()
         {
             if (WindowState == FormWindowState.Maximized && FormBorderStyle == FormBorderStyle.None) {
@@ -755,7 +822,8 @@ namespace Outil_Azur_complet.Bot
             options.OptionChanged -= OnOptionChanged;
             if (OptionsWindow != null) optionsWindow.Close();
             if (mapControl != null) { mapControl.DisplayStateChanged -= UpdateMapDisplay; mapControl.SpellSelectionChanged -= SpellSelectionChanged; mapControl.ActionFeedback -= ShowActionFeedback; mapControl.Router.Panels = null; }
-            if (timeline != null) { mapArea.Resize -= LayoutFightControls; timeline.VisibleChanged -= OnPartyColumnMoved; timeline.SizeChanged -= OnPartyColumnMoved; timeline.Release(); }
+            if (timeline != null) { mapArea.Resize -= LayoutFightControls; timeline.VisibleChanged -= OnPartyColumnMoved; timeline.SizeChanged -= OnPartyColumnMoved; timeline.FighterClicked -= OnTimelineFighterClicked; timeline.FighterHovered -= OnTimelineFighterHovered; timeline.Release(); }
+            if (buffBar != null) { buffBar.SizeChanged -= OnBuffBarMoved; buffBar.VisibleChanged -= OnBuffBarMoved; buffBar.Release(); }
             if (partyColumn != null)
             {
                 partyColumn.MemberClicked -= OnPartyColumnMemberClicked; partyColumn.SizeChanged -= OnPartyColumnMoved;

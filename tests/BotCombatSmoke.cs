@@ -246,7 +246,12 @@ internal static class BotCombatSmoke
                     Check(fight.ActionPoints == 8 && fight.MovementPoints == 3 && fight.GetSpellCooldownRemaining(11) == 1 && fight.GetSpellUnavailableReason(10, 3) == null,
                         "Next turn uses exhausted PA/PM or fails to clear per-turn history");
                     Check(fight.GetSpellCastsOnTarget(19, -7) == 0 && fight.GetSpellUnavailableReason(19, 9) == null, "Per-target counts survive the next turn");
-                    Check(fight.RangeBonus == 0 && fight.GetSpellAim(17).MaxRange == 1, "One-turn range effects did not end on the bearer's next turn");
+                    // Lot X10 : posé pendant le tour de son porteur, un effet annoncé pour un tour dure jusqu'à la fin de son tour suivant
+                    // (Fighter.addBuff de StarLoco garde durée + 1 pour le combattant qui joue) ; il finit au GTS d'après.
+                    Check(fight.RangeBonus == -1 && fight.GetSpellAim(17).MaxRange == 1, "Range effects posed during the bearer's turn must last through its next turn");
+                    await Feed(account, "GTF42"); await Feed(account, "GTS43|30000"); await Feed(account, "GTF43"); await Feed(account, "GTS42|30000");
+                    Check(fight.RangeBonus == 0 && fight.GetSpellAim(17).MaxRange == 1 && fight.ActionPoints == 8 && fight.MovementPoints == 3,
+                        "Range effects did not end after the bearer's next turn");
                     Check((await fight.MoveAsync(3)).Sent && await Within(Read(peer)) == "GA001bad" && fight.MovementPoints == 3, "Movement wire or predicted PM incorrect");
                     await Feed(account, "GAS42"); await Feed(account, "GA301;1;42;aaabad");
                     Check(await Within(Read(peer)) == "GKK301" && account.Game.character.Cell.CellID == 3 && account.IsFighting(), "Combat move ACK/cell/account state incorrect");

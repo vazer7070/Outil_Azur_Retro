@@ -93,7 +93,7 @@ namespace Outil_Azur_complet.Bot
             "CHARAC", "SPELLS", "INVENTORY", "QUESTS", "MAP", "FRIENDS", "GUILD", "MOUNT", "MOUNTING",
             "SH0", "SH1", "SH2", "SH3", "SH4", "SH5", "SH6", "SH7", "SH8", "SH9", "SH10", "SH11", "SH12", "SH13", "SH14",
             "GRID", "TRANSPARENCY", "SPRITEINFOS", "COORDS", "TOGGLE_FIGHT_INFOS", "FULLSCREEN", "NEXTTURN", "ESCAPE", "SWAP",
-            "MAXI", "MINI", "ACCEPT_CURRENT_DIALOG", "TEAM_MESSAGE", "GUILD_MESSAGE",
+            "MAXI", "MINI", "ACCEPT_CURRENT_DIALOG", "TEAM_MESSAGE", "GUILD_MESSAGE", "BUFF",
         };
 
         /// <summary>Raccourcis du bandeau, soumis à l'option <c>BannerShortcuts</c> comme <c>Banner.onShortcut</c>.</summary>
@@ -121,6 +121,7 @@ namespace Outil_Azur_complet.Bot
             ("SPRITEINFOS", 51, 2, "Interface", "Informations des joueurs en combat"), ("COORDS", 52, 2, "Interface", "Coordonnées de la carte"),
             ("TOGGLE_FIGHT_INFOS", 73, 1, "Interface", "Informations de combat dans le chat"),
             ("MAXI", 107, 0, "Interface", "Agrandir le chat"), ("MINI", 109, 0, "Interface", "Réduire le chat"),
+            ("BUFF", 109, 2, "Interface", "Afficher ou masquer les envoûtements"),
             ("NEXTTURN", 35, 1, "Combat", "Passer son tour"), ("FULLSCREEN", 70, 1, "Autres raccourcis", "Plein écran"),
             ("ESCAPE", 27, 0, "Autres raccourcis", "Fermer l'interface ouverte"),
             ("ACCEPT_CURRENT_DIALOG", 13, 0, "Autres raccourcis", "Écrire dans le chat ou envoyer la ligne"),

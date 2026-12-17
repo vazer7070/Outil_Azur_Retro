@@ -52,9 +52,32 @@ namespace Tool_BotProtocol.Game.Combats
         public int CarryingId { get; internal set; }
         /// <summary>Porteur de ce combattant (<c>GA;50</c>) ; 0 si aucun.</summary>
         public int CarriedById { get; internal set; }
+        /// <summary>
+        /// Invoqué (<c>isSummoned</c> du client) : sprite de type -1 ou -2 entré par <c>GA;147</c>, <c>180</c>, <c>181</c> ou
+        /// <c>780</c> (<c>Game.onMovement(…, true)</c>). La ligne de temps le dessine plus petit, sur le fond des invocations.
+        /// </summary>
+        public bool IsSummoned { get; internal set; }
+        /// <summary>Acteur du <c>GA;180</c>, <c>181</c> ou <c>780</c> qui a fait entrer ce combattant (double compris) ; 0 sinon.</summary>
+        public int SummonerId { get; internal set; }
+        /// <summary>Niveau : champ du <c>GM</c> pour un joueur ou un percepteur, grade lu dans <c>monsters.xml</c> pour un monstre ; -1 si inconnu.</summary>
+        public int Level { get; internal set; } = -1;
+        /// <summary>Modèle du monstre (<c>GM</c> de type -2) et son grade ; 0 pour les autres combattants.</summary>
+        public int TemplateId { get; internal set; }
+        public int Grade { get; internal set; }
+        /// <summary>
+        /// Résistances de base dans l'ordre du client (neutre, terre, feu, eau, air en %, puis esquive PA et PM) : champs du
+        /// <c>GM</c> quand le serveur les envoie (joueurs, percepteur), sinon grade de <c>monsters.xml</c> ; null si inconnues.
+        /// Les bonus temporaires s'ajoutent dans <see cref="Fights.GetResistances"/>.
+        /// </summary>
+        public int[] BaseResistances { get; internal set; }
         internal int BaseActionPoints = -1;
         internal int BaseMovementPoints = -1;
-        internal CombatFighter Copy() { return (CombatFighter)MemberwiseClone(); }
+        internal CombatFighter Copy()
+        {
+            var copy = (CombatFighter)MemberwiseClone();
+            if (BaseResistances != null) copy.BaseResistances = (int[])BaseResistances.Clone();
+            return copy;
+        }
     }
     /// <summary>
     /// État d'un combat d'après les paquets du serveur (<c>GJK</c> … <c>GE</c>) et demandes manuelles du compte.
@@ -257,14 +280,123 @@ namespace Tool_BotProtocol.Game.Combats
         private int RangeBonusLocked()
         {
             int bonus = account.Game?.character?.stats?.Atteignable?.Displayed ?? 0;
-            int self = account.Game?.character?.id ?? 0;
+            return bonus + ModeratorLocked(account.Game?.character?.id ?? 0, RangeCharacteristic);
+        }
+
+        /// <summary>Caractéristiques des effets que le client lit dans <c>CharacteristicsManager</c> (constantes du même nom).</summary>
+        public const int ActionPointsCharacteristic = 1, DamagesCharacteristic = 16, MovementPointsCharacteristic = 23,
+            DamagesPercentCharacteristic = 25, MaxSummonedCreaturesCharacteristic = 26, DodgeActionPointsCharacteristic = 27,
+            DodgeMovementPointsCharacteristic = 28;
+
+        /// <summary>
+        /// Bonus temporaire d'une caractéristique d'un combattant, comme <c>CharacteristicsManager.getModeratorValue</c> du client :
+        /// somme des effets de caractéristique reçus par <c>GA</c> (112, 117, 138…) encore actifs dont l'effet de
+        /// <c>effects.xml</c> vise cette caractéristique (<c>c</c>), signés par son opérateur (« - » retranche). 0 sans effet
+        /// ou sans textes. Les effets <c>GIE</c> n'y entrent pas : le client ne les lit que pour les afficher.
+        /// </summary>
+        public int GetModerator(int fighterId, int characteristic) { lock (sync) return ModeratorLocked(fighterId, characteristic); }
+
+        private int ModeratorLocked(int fighterId, int characteristic)
+        {
+            int total = 0;
             foreach (FightEffect effect in effects)
             {
-                if (effect.Source != FightEffectSource.GameAction || effect.TargetId != self || !effect.Param1.HasValue) continue;
-                if (Data.LangData.Effect.Characteristic(effect.EffectId) != RangeCharacteristic) continue;
-                bonus += Data.LangData.Effect.Operator(effect.EffectId) == "-" ? -effect.Param1.Value : effect.Param1.Value;
+                if (effect.Source != FightEffectSource.GameAction || effect.TargetId != fighterId || !effect.Param1.HasValue) continue;
+                if (effect.EffectId == AppearanceEffect || Data.LangData.Effect.Characteristic(effect.EffectId) != characteristic) continue;
+                total += effect.SignedValue;
             }
-            return bonus;
+            return total;
+        }
+
+        /// <summary><c>GA;149</c> : changement d'apparence, gardé parmi les effets mais sans valeur de caractéristique.</summary>
+        private const int AppearanceEffect = 149;
+
+        /// <summary>
+        /// Bonus temporaires non nuls d'un combattant par caractéristique (numéro <c>c</c> de <c>effects.xml</c>, celui de l'icône
+        /// <c>Icon_&lt;c&gt;</c>), triés : ce que <c>CharacteristicsManager</c> garde dans <c>_aModerators</c>.
+        /// </summary>
+        public IReadOnlyList<KeyValuePair<int, int>> GetModerators(int fighterId)
+        {
+            var totals = new SortedDictionary<int, int>();
+            lock (sync)
+            {
+                foreach (FightEffect effect in effects)
+                {
+                    if (effect.Source != FightEffectSource.GameAction || effect.TargetId != fighterId || !effect.Param1.HasValue || effect.EffectId == AppearanceEffect) continue;
+                    int? characteristic = Data.LangData.Effect.Characteristic(effect.EffectId);
+                    if (!characteristic.HasValue || characteristic.Value <= 0) continue;
+                    int total; totals.TryGetValue(characteristic.Value, out total);
+                    totals[characteristic.Value] = total + effect.SignedValue;
+                }
+            }
+            return totals.Where(pair => pair.Value != 0).ToList();
+        }
+
+        /// <summary>
+        /// Résistances affichées d'un combattant, comme le getter <c>resistances</c> des sprites du client : les sept valeurs de
+        /// base (<see cref="CombatFighter.BaseResistances"/>) et, sur les esquives PA et PM (indices 5 et 6), les bonus temporaires
+        /// des caractéristiques 27 et 28. Null si le serveur et les textes ne donnent aucune résistance.
+        /// </summary>
+        public int[] GetResistances(int fighterId)
+        {
+            lock (sync)
+            {
+                CombatFighter fighter;
+                if (!fighters.TryGetValue(fighterId, out fighter) || fighter.BaseResistances == null) return null;
+                var values = new int[7];
+                Array.Copy(fighter.BaseResistances, values, Math.Min(7, fighter.BaseResistances.Length));
+                values[5] += ModeratorLocked(fighterId, DodgeActionPointsCharacteristic);
+                values[6] += ModeratorLocked(fighterId, DodgeMovementPointsCharacteristic);
+                return values;
+            }
+        }
+
+        /// <summary>
+        /// Effets à montrer sur un combattant (icônes au-dessus du sprite survolé, fenêtre <c>PlayerInfos</c>) : ceux de
+        /// <c>GIE</c> (<c>EffectsManager</c> du client), puis les effets de caractéristique reçus par <c>GA</c> sans jumeau
+        /// <c>GIE</c> de même numéro (un serveur qui n'envoie pas <c>GIE</c> les montre quand même, sans doublon chez StarLoco).
+        /// </summary>
+        public IReadOnlyList<FightEffect> GetShownEffects(int fighterId)
+        {
+            lock (sync)
+            {
+                var shown = effects.Where(effect => effect.TargetId == fighterId && effect.Source == FightEffectSource.EffectPacket).ToList();
+                foreach (FightEffect effect in effects)
+                {
+                    if (effect.TargetId != fighterId || effect.Source != FightEffectSource.GameAction) continue;
+                    if (shown.Any(other => other.Source == FightEffectSource.EffectPacket && other.EffectId == effect.EffectId)) continue;
+                    shown.Add(effect);
+                }
+                return shown.Select(effect => effect.Copy()).ToList();
+            }
+        }
+
+        /// <summary>Invoqué (<see cref="CombatFighter.IsSummoned"/>) ; faux si le combattant est inconnu.</summary>
+        public bool IsFighterSummoned(int id) { lock (sync) { CombatFighter fighter; return fighters.TryGetValue(id, out fighter) && fighter.IsSummoned; } }
+
+        /// <summary>
+        /// Entrée par <c>GA;147</c>, <c>180</c>, <c>181</c> ou <c>780</c> (<c>Game.onMovement(…, true)</c> du client) : seuls les
+        /// sprites de type -1 et -2 deviennent des invoqués ; un double (<c>180</c>, type de classe) garde son invocateur sans
+        /// le drapeau, comme dans le client. <paramref name="summonerId"/> vaut 0 pour <c>147</c> (aucun invocateur annoncé).
+        /// </summary>
+        internal void MarkSummoned(int id, int summonerId)
+        {
+            lock (sync)
+            {
+                CombatFighter fighter;
+                if (!InFight || !fighters.TryGetValue(id, out fighter)) return;
+                if (fighter.Type == -1 || fighter.Type == -2) fighter.IsSummoned = true;
+                if (summonerId != 0) fighter.SummonerId = summonerId;
+            }
+            Changed();
+        }
+
+        /// <summary>Nom d'un état de combat (<c>states.xml</c>, <c>getStateText</c> du client) ; son numéro sans textes.</summary>
+        public static string GetStateName(int state)
+        {
+            IReadOnlyDictionary<string, string> data = Data.LangData.Raw("states", "ST", state.ToString(CultureInfo.InvariantCulture));
+            string name;
+            return data != null && data.TryGetValue("n", out name) && !string.IsNullOrEmpty(name) ? name : state.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>
@@ -815,6 +947,18 @@ namespace Tool_BotProtocol.Game.Combats
             }
             Changed();
         }
+        /// <summary>
+        /// Effet annoncé par <c>GA</c> (caractéristique temporaire, apparence). StarLoco garde un tour de plus quand la cible est le
+        /// combattant dont c'est le tour (<c>Fighter.addBuff</c> : <c>canPlay ? durée + 1 : durée</c>) alors que le paquet porte la
+        /// durée ; le client ne rattrape ce tour que pour <c>GIE</c> (<c>Game.onEffect</c>), pas pour <c>CharacteristicsManager</c>.
+        /// Le bot suit le serveur : même règle que <see cref="ApplyEffectPacket"/>, pour que les bonus finissent avec le buff réel.
+        /// À appeler sous <c>sync</c>.
+        /// </summary>
+        internal void AddGameActionEffect(FightEffect effect)
+        {
+            if (effect.TargetId == actor && effect.RemainingTurns >= 0) effect.RemainingTurns++;
+            AddEffect(effect);
+        }
         private void AddEffect(FightEffect effect)
         {
             FightEffect same = effects.FirstOrDefault(existing => existing.Source == effect.Source && existing.TargetId == effect.TargetId
@@ -936,10 +1080,58 @@ namespace Tool_BotProtocol.Game.Combats
                 }
                 int teamIndex = type > 0 ? 24 : type == -2 ? Array.FindLastIndex(info, field => !string.IsNullOrEmpty(field)) : -1;
                 if (teamIndex >= 0 && info.Length > teamIndex && int.TryParse(info[teamIndex], out value)) fighter.Team = value;
+                ReadLevelAndResistances(fighter, type, info);
                 if (id == account.Game.character.id) { pa = fighter.ActionPoints; pm = fighter.MovementPoints; }
             }
             Changed();
         }
+        /// <summary>
+        /// Niveau et résistances d'une entrée <c>GM</c> de combat, aux indices de <c>Game.onMovement</c> du client : joueur
+        /// (niveau 8, résistances 17 à 23), monstre ou créature (grade 7 ; résistances 15 à 21 seulement si l'entrée a plus de
+        /// 18 champs, sinon grade de <c>monsters.xml</c> comme <c>getMonstersText(id)["g" + grade]</c>), percepteur (niveau 7,
+        /// résistances 11 à 17). Un champ illisible laisse la valeur précédente. Appelé sous le verrou.
+        /// </summary>
+        private static void ReadLevelAndResistances(CombatFighter fighter, int type, string[] info)
+        {
+            int value;
+            if (type > 0)
+            {
+                if (info.Length > 8 && int.TryParse(info[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) fighter.Level = value;
+                ReadResistances(fighter, info, 17);
+            }
+            else if (type == -1 || type == -2)
+            {
+                int grade = info.Length > 7 && int.TryParse(info[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out value) ? value : 0;
+                int template = type == -2 && int.TryParse(info[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out value) ? value : 0;
+                fighter.Grade = grade; fighter.TemplateId = template;
+                Data.LangData.MonsterGrade data = template > 0 && grade > 0 ? Data.LangData.Monster.Grade(template, grade) : null;
+                if (data != null && data.Level > 0) fighter.Level = data.Level;
+                if (info.Length > 18) ReadResistances(fighter, info, 15);
+                else if (data != null && data.Resistances.Length >= 5) fighter.BaseResistances = Pad(data.Resistances);
+            }
+            else if (type == -6)
+            {
+                if (info.Length > 7 && int.TryParse(info[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) fighter.Level = value;
+                ReadResistances(fighter, info, 11);
+            }
+        }
+
+        private static void ReadResistances(CombatFighter fighter, string[] info, int first)
+        {
+            if (info.Length < first + 7) return;
+            var values = new int[7];
+            for (int index = 0; index < 7; index++)
+                if (!int.TryParse(info[first + index], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[index])) return;
+            fighter.BaseResistances = values;
+        }
+
+        private static int[] Pad(int[] values)
+        {
+            var padded = new int[7];
+            Array.Copy(values, padded, Math.Min(7, values.Length));
+            return padded;
+        }
+
         public void RemoveFighter(int id) { lock (sync) { if (!InFight) return; fighters.Remove(id); } Changed(); }
         internal void UpdatePositions(string payload)
         {
@@ -1089,13 +1281,16 @@ namespace Tool_BotProtocol.Game.Combats
             await connection.SendPacket("GKK" + actionId).ConfigureAwait(false);
         }
 
-        /// <summary>Nom affichable d'un combattant : acteur de la carte (nom résolu des monstres), sinon nom reçu dans <c>GM</c>.</summary>
+        /// <summary>
+        /// Nom affichable d'un combattant : acteur de la carte (nom résolu des monstres), sinon nom reçu dans <c>GM</c>. Les espaces de
+        /// bord sont retirés : certains noms de <c>monsters.xml</c> finissent par une espace, qui se verrait avant le point du journal.
+        /// </summary>
         internal string NameOf(int id)
         {
             MapActor mapActor = account.Game.Map.GetActor(id);
-            if (mapActor != null && !string.IsNullOrEmpty(mapActor.DisplayName)) return mapActor.DisplayName;
-            if (id == account.Game.character.id && !string.IsNullOrEmpty(account.Game.character.Name)) return account.Game.character.Name;
-            lock (sync) { CombatFighter fighter; if (fighters.TryGetValue(id, out fighter) && !string.IsNullOrEmpty(fighter.Name)) return fighter.Name; }
+            if (mapActor != null && !string.IsNullOrWhiteSpace(mapActor.DisplayName)) return mapActor.DisplayName.Trim();
+            if (id == account.Game.character.id && !string.IsNullOrWhiteSpace(account.Game.character.Name)) return account.Game.character.Name.Trim();
+            lock (sync) { CombatFighter fighter; if (fighters.TryGetValue(id, out fighter) && !string.IsNullOrWhiteSpace(fighter.Name)) return fighter.Name.Trim(); }
             return "Combattant #" + id;
         }
         /// <summary>Ajoute une ligne au journal puis lève <see cref="JournalEntryAdded"/> hors du verrou.</summary>

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Tool_BotProtocol.Game.Data;
+using Tool_BotProtocol.Game.Exchanges;
+using Tool_BotProtocol.Game.Perso.Inventory;
 
 namespace Tool_BotProtocol.Game.Combats
 {
@@ -23,8 +26,13 @@ namespace Tool_BotProtocol.Game.Combats
             string param4, int remainingTurns, int spellId, string casterId)
         {
             Source = source; TargetId = targetId; EffectId = effectId; Param1 = param1; Param2 = param2; Param3 = param3;
-            Param4 = param4 ?? string.Empty; RemainingTurns = remainingTurns; SpellId = spellId; CasterId = casterId ?? string.Empty;
+            Param4 = param4 ?? string.Empty; SpellId = spellId; CasterId = casterId ?? string.Empty;
+            // Effect.initialize du client : une durée négative ou d'au moins 63 tours est infinie (POSITIVE_INFINITY).
+            RemainingTurns = remainingTurns < 0 || remainingTurns >= InfiniteTurns ? -1 : remainingTurns;
         }
+
+        /// <summary>Durée à partir de laquelle le client tient un effet pour infini (<c>Effect.initialize</c> : « !(tours &lt; 63) »).</summary>
+        public const int InfiniteTurns = 63;
 
         public FightEffectSource Source { get; }
         public int TargetId { get; }
@@ -40,6 +48,57 @@ namespace Tool_BotProtocol.Game.Combats
         public int SpellId { get; }
         /// <summary>Lanceur (9ᵉ champ facultatif de <c>GIE</c>, jamais envoyé par StarLoco) ; vide si inconnu.</summary>
         public string CasterId { get; }
+
+        /// <summary>Vrai pour un effet sans fin (durée -1 ou d'au moins <see cref="InfiniteTurns"/> tours à la réception).</summary>
+        public bool IsInfinite => RemainingTurns < 0;
+        /// <summary>Caractéristique visée (<c>c</c> de <c>effects.xml</c>, numéro de l'icône <c>Icon_&lt;c&gt;</c> d'<c>effectsicons.swf</c>) ; null si l'effet est inconnu.</summary>
+        public int? Characteristic => LangData.Effect.Characteristic(EffectId);
+        /// <summary>Opérateur de l'effet (<c>o</c> de <c>effects.xml</c> : « + », « - », « * », « / » ou vide) : couleur du fond de l'icône.</summary>
+        public string Operator => LangData.Effect.Operator(EffectId);
+        /// <summary>Valeur signée par l'opérateur (<c>Effect.getParamWithOperator(1)</c> : négative pour « - »).</summary>
+        public int SignedValue => Operator == "-" ? -(Param1 ?? 0) : Param1 ?? 0;
+        /// <summary>Nom du sort d'origine (<c>Effect.spellName</c>) ; vide sans sort ou sans textes.</summary>
+        public string SpellName => SpellId > 0 && LangData.Spell.Has(SpellId) ? LangData.Spell.Name(SpellId) : string.Empty;
+        /// <summary>Description du sort d'origine, montrée au survol de la ligne (<c>Effect.spellDescription</c>) ; vide sinon.</summary>
+        public string SpellDescription => SpellId > 0 && LangData.Spell.Has(SpellId) ? LangData.Spell.Description(SpellId) : string.Empty;
+
+        /// <summary>
+        /// Tours restants comme <c>Effect.getTurnCountStr</c> du client : « 3 tours », « Infini », rien pour 0 ; au dernier tour,
+        /// « dernier tour » (<paramref name="lastTurnLabel"/> vrai, colonne de la fiche) ou « 1 tour » (description).
+        /// </summary>
+        public string RemainingText(bool lastTurnLabel)
+        {
+            if (RemainingTurns < 0) return ExchangeRegistry.Text("INFINIT", "Infini");
+            if (RemainingTurns == 0) return string.Empty;
+            if (RemainingTurns > 1) return RemainingTurns.ToString(CultureInfo.InvariantCulture) + " " + ExchangeRegistry.Text("TURNS", "tours");
+            return lastTurnLabel ? ExchangeRegistry.Text("LAST_TURN", "dernier tour") : "1 " + ExchangeRegistry.Text("TURN", "tour");
+        }
+
+        /// <summary>
+        /// Texte de l'effet comme <c>Effect.description</c> du client : motif de <c>effects.xml</c> avec ses paramètres
+        /// (<see cref="ItemEffects.Describe"/>), puis la durée entre parenthèses. Sans textes : « Effet 112 : 5 (3 tours) » ;
+        /// vide, comme dans le client, quand l'effet n'a pas de texte. Jamais null.
+        /// </summary>
+        public string Describe()
+        {
+            string text = DescribeValue();
+            if (text.Length == 0) return string.Empty;
+            string turns = RemainingText(false);
+            return turns.Length == 0 ? text : text + " (" + turns + ")";
+        }
+
+        /// <summary>Texte de l'effet sans sa durée ; vide quand le client n'en montre aucun (motif vide ou « NOTHING »).</summary>
+        public string DescribeValue()
+        {
+            try
+            {
+                return ItemEffects.Describe(new ItemEffect { Type = EffectId, Min = Param1, Max = Param2, Special = Param3, Text = Param4 ?? string.Empty }) ?? string.Empty;
+            }
+            catch (Exception error) when (error is FormatException || error is ArgumentException || error is InvalidOperationException || error is KeyNotFoundException)
+            {
+                return "Effet " + EffectId.ToString(CultureInfo.InvariantCulture);
+            }
+        }
 
         internal FightEffect Copy() => (FightEffect)MemberwiseClone();
     }

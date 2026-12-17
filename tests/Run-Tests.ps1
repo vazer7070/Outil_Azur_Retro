@@ -153,6 +153,10 @@ try {
     # Lot X37 (liste noire unique et onglet Ignorés, menu d'un joueur avec hQ, équipes Gt au-dessus des épées, échelle des surtêtes, noms
     # des percepteurs, emblèmes et onglet Enclos) : couvert par BotFriendsSmoke, BotMapActionsSmoke, BotGuildSmoke, BotActorRenderSmoke et le
     # scénario x37 de BotStarLocoLiveSmoke (duel vu par B, joueur ignoré puis repris) ; AZUR_STARLOCO_SCENARIOS=x37 ne joue que celui-là après la connexion.
+    # Lot X10 (bonus temporaires GA;112…, résistances, invoqués GA;181, ligne de temps groupée, fiche du combattant, icônes d'effets,
+    # barre des envoûtements, option Buff et raccourci BUFF) : couvert par BotFightProtocolSmoke, BotCombatSmoke, BotFightUiSmoke et le
+    # scénario x10 de BotStarLocoLiveSmoke (bonbon en position 25, Guide de Bravoure, Sac Animé et Accélération contre A) ; AZUR_STARLOCO_SCENARIOS=x10 ne joue
+    # que celui-là après la connexion.
 
     if ($Integration) {
         $azurMysqld = Join-Path $MySqlBin 'mysqld.exe'

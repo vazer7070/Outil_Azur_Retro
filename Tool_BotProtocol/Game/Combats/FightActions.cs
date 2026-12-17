@@ -392,9 +392,11 @@ namespace Tool_BotProtocol.Game.Combats
             Fights fight = context.Fight;
             var effect = new FightEffect(FightEffectSource.GameAction, target, context.ActionId, value, null, null, string.Empty, turns, 0,
                 context.ActorId.ToString(CultureInfo.InvariantCulture));
-            lock (fight.sync) { if (!fight.InFight) return; fight.AddEffect(effect); }
-            fight.Report(context.ActionId, context.ActorId, target, fight.NameOf(target) + " : effet " + context.ActionId.ToString(CultureInfo.InvariantCulture)
-                + " (" + value.ToString(CultureInfo.InvariantCulture) + ")" + (turns < 0 ? ", sans fin." : ", " + turns.ToString(CultureInfo.InvariantCulture) + " tour(s)."));
+            // Journal du client : « <b>nom</b> : » + Effect.description (motif de effects.xml, puis la durée annoncée entre parenthèses).
+            string text = effect.Describe();
+            lock (fight.sync) { if (!fight.InFight) return; fight.AddGameActionEffect(effect); }
+            if (text.Length == 0) text = "effet " + context.ActionId.ToString(CultureInfo.InvariantCulture);
+            fight.Report(context.ActionId, context.ActorId, target, fight.NameOf(target) + " : " + text + (text.EndsWith(".", StringComparison.Ordinal) ? string.Empty : "."));
         }
 
         /// <summary><c>149</c> : <c>&lt;cible&gt;,&lt;apparence d'origine&gt;,&lt;nouvelle apparence&gt;,&lt;tours&gt;</c>.</summary>
@@ -407,7 +409,7 @@ namespace Tool_BotProtocol.Game.Combats
             Fights fight = context.Fight;
             var effect = new FightEffect(FightEffectSource.GameAction, target, 149, original, replacement, null, string.Empty, turns, 0,
                 context.ActorId.ToString(CultureInfo.InvariantCulture));
-            lock (fight.sync) { if (!fight.InFight) return; fight.AddEffect(effect); }
+            lock (fight.sync) { if (!fight.InFight) return; fight.AddGameActionEffect(effect); }
             fight.Report(149, context.ActorId, target, fight.NameOf(target) + " change d’apparence.");
         }
 
@@ -447,13 +449,16 @@ namespace Tool_BotProtocol.Game.Combats
                     if (fight.fighters.TryGetValue(target, out fighter) && fighter.CarriedById != 0) fight.Unlink(fighter.CarriedById, target);
                 }
             }
+            // Nom de states.xml (getStateText du client : ENTER_STATE / EXIT_STATE) ; le numéro seul sans textes.
             fight.Report(950, context.ActorId, target, fight.NameOf(target) + (enabled ? " entre dans l’état " : " sort de l’état ")
-                + state.ToString(CultureInfo.InvariantCulture) + ".");
+                + Fights.GetStateName(state) + ".");
         }
 
         /// <summary>
         /// <c>147</c> (retour au combat), <c>180</c>/<c>181</c> (invocation), <c>185</c>, <c>780</c> : les paramètres sont une entrée
         /// <c>GM</c> sans « GM| » (<c>getGmPacket('+', true).substring(3)</c>) ; elle est réinjectée telle quelle (<c>Game.onMovement</c>).
+        /// Sauf pour <c>185</c>, le client passe <c>onMovement(…, true)</c> : une créature ou un monstre (type -1 ou -2) entré
+        /// ainsi est un invoqué (<see cref="CombatFighter.IsSummoned"/>) ; l'acteur de <c>180</c>, <c>181</c> et <c>780</c> est noté.
         /// </summary>
         [FightActionHandler(147, 180, 181, 185, 780)]
         private static async Task OnSpriteEntry(FightActionContext context)
@@ -465,6 +470,7 @@ namespace Tool_BotProtocol.Game.Combats
             string[] fields = entry.Split(';');
             int id;
             if (fields.Length < 4 || !int.TryParse(fields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out id)) return;
+            if (context.ActionId != 185) fight.MarkSummoned(id, context.ActionId == 147 ? 0 : context.ActorId);
             switch (context.ActionId)
             {
                 case 147: fight.Report(147, context.ActorId, id, fight.NameOf(id) + " revient au combat."); break;

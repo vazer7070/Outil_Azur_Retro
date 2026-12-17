@@ -48,6 +48,16 @@ namespace Outil_Azur_complet.Bot.Interfaces
             }
         }
 
+        /// <summary>
+        /// Combattant dont les effets sont montrés au-dessus du sprite (lot X10, <c>showEffects</c> du client au survol de son
+        /// portrait de la ligne de temps) ; <c>null</c> : aucun.
+        /// </summary>
+        public int? EffectsFighterId
+        {
+            get => UserMap.EffectsFighterId;
+            set => UserMap.EffectsFighterId = value;
+        }
+
         /// <summary>Bascule le mode de signalement (bouton drapeau).</summary>
         public void ToggleFlagMode() => FlagMode = !FlagMode;
 
