@@ -218,3 +218,13 @@ Ils passent sous Mono.
 - comptes, personnages, objet et guilde sont supprimés à la fin.
 
 La téléportation elle-même n'y est pas rejouée : le StarLoco de test n'a ni maison ni enclos dans sa base. `AZUR_STARLOCO_SCENARIOS=x14` ne joue que celui-là après la connexion.
+
+Lot X10 : trois tests existants vérifient en plus, sur le serveur fictif, avec des textes synthétiques (`effects`, `states`, `monsters`, `spells`, `items`, `lang`) écrits dans un dossier temporaire :
+
+- `BotFightProtocolSmoke` : bonus temporaires (`GA;112`, `117`, `116` sommés et signés par caractéristique, rien sans textes), durée gardée d'un tour de plus pour un effet posé pendant le tour de sa cible, « dernier tour », « Infini » dès 63 tours, texte de l'effet dans le journal, effets `GIE` et `GA` sans doublon, niveau et résistances du `GM` ou du grade de `monsters.xml`, esquives `160`, `161`, `163`, nom d'état de `states.xml`, invoqués de `GA;181`, `180`, `185`, `147`, paquets mal formés, fin des effets et `GA;132` ;
+- `BotCombatSmoke` : la portée d'un effet posé pendant le tour de son porteur dure jusqu'à la fin de son tour suivant ;
+- `BotFightUiSmoke` : ligne de temps groupée (invoqué à 80 %, pas de 28 pixels, fond au filet #D5CFAA, bouton orange, repli), fiche du combattant au clic d'un portrait (titre, lignes d'effets, résistances, états, icônes teintées au pixel, second clic qui la referme), icônes d'effets au-dessus du combattant survolé, clic pendant la visée (`GA303` puis fiche), barre des envoûtements (positions 20 à 27, fiche de l'objet sous la case, option « Buff », raccourci `BUFF`, `OM`, `OR`), fiche fermée avec le combat.
+
+Ils passent sous Mono. `tools/client-analysis/tests/test_exporter_icons.py` vérifie la famille `EffectIcons` de l'exporteur sur un SWF fabriqué par le test.
+
+`BotStarLocoLiveSmoke` ajoute x10 : un personnage inventé (Guide de Bravoure, Sac Animé et Accélération écrits dans la base) est défié par A et joue avec sa fenêtre de jeu. Le scénario compare à chaque tour les PA et PM du bot à ceux de `GTM`, les durées des effets (`GIE112` / `GA;112`, `GIE128` / `GA;128`) aux buffs du serveur (colonne « Boost » de `As`) jusqu'à leur fin, et vérifie l'invoqué de `GA;181` groupé dans les deux lignes de temps, les fiches, le survol et la fermeture à l'abandon ; compte et personnage sont supprimés à la fin. `AZUR_STARLOCO_SCENARIOS=x10` ne joue que celui-là après la connexion.

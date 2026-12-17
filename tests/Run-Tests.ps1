@@ -150,6 +150,10 @@ try {
     # Lot X14 (gh/gf des onglets Maisons et Enclos de la guilde, colonne du groupe UI_Party, Entrée → zone de saisie du chat, Échap → carte) :
     # couvert par BotGuildSmoke, BotChatUiSmoke, BotPartySmoke et le scénario x14 de BotStarLocoLiveSmoke (guilde créée au temple, groupe de
     # deux comptes inventés) ; AZUR_STARLOCO_SCENARIOS=x14 ne joue que celui-là après la connexion.
+    # Lot X10 (bonus temporaires GA;112…, résistances, invoqués GA;181, ligne de temps groupée, fiche du combattant, icônes d'effets,
+    # barre des envoûtements, option Buff et raccourci BUFF) : couvert par BotFightProtocolSmoke, BotCombatSmoke, BotFightUiSmoke et le
+    # scénario x10 de BotStarLocoLiveSmoke (Guide de Bravoure, Sac Animé et Accélération contre A) ; AZUR_STARLOCO_SCENARIOS=x10 ne joue
+    # que celui-là après la connexion.
 
     if ($Integration) {
         $azurMysqld = Join-Path $MySqlBin 'mysqld.exe'
