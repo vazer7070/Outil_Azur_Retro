@@ -391,9 +391,13 @@ internal static class BotFightProtocolSmoke
 
             // Invoqués : GA;181 (monstre) pose le drapeau et l'invocateur ; GA;180 (double, type de classe) seulement l'invocateur ;
             // GA;185 rien ; GA;147 (retour au combat d'un type -2) pose le drapeau sans invocateur, comme onMovement(…, true).
+            // Le nom résolu finit par une espace, comme certains noms de monsters.xml : le journal ne la garde pas avant le point.
+            Tool_BotProtocol.Game.Monstres.Monstres.ClientNameResolver = template => template == 102 ? "Invoqué de test " : null;
             await Feed(account, "GA;181;42;+15;1;0;-10;102;-2;1200^100;2;-1;-1;-1;0,0,0,0;40;5;2;0");
+            Tool_BotProtocol.Game.Monstres.Monstres.ClientNameResolver = null;
             CombatFighter summon = fight.Fighters[-10];
             Check(summon.IsSummoned && summon.SummonerId == 42 && summon.Level == 14 && fight.IsFighterSummoned(-10) && summon.Team == 0, "GA;181 summoned flag");
+            Check(LastJournal(fight).EndsWith(" invoque Invoqué de test.", StringComparison.Ordinal), "GA;181 journal must trim the monster name: « " + LastJournal(fight) + " »");
             await Feed(account, "GA;180;42;+16;1;0;-11;Synthetic;1;10^100;0;10;0,0,0,0;-1;-1;-1;,,,,;50;6;3;0;0;0;0;0;0;0;0;");
             CombatFighter clone = fight.Fighters[-11];
             Check(!clone.IsSummoned && clone.SummonerId == 42 && clone.Level == 10 && clone.Type == 1, "GA;180 double must keep its class type");

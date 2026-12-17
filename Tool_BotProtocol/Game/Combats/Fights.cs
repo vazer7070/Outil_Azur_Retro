@@ -1281,13 +1281,16 @@ namespace Tool_BotProtocol.Game.Combats
             await connection.SendPacket("GKK" + actionId).ConfigureAwait(false);
         }
 
-        /// <summary>Nom affichable d'un combattant : acteur de la carte (nom résolu des monstres), sinon nom reçu dans <c>GM</c>.</summary>
+        /// <summary>
+        /// Nom affichable d'un combattant : acteur de la carte (nom résolu des monstres), sinon nom reçu dans <c>GM</c>. Les espaces de
+        /// bord sont retirés : certains noms de <c>monsters.xml</c> finissent par une espace, qui se verrait avant le point du journal.
+        /// </summary>
         internal string NameOf(int id)
         {
             MapActor mapActor = account.Game.Map.GetActor(id);
-            if (mapActor != null && !string.IsNullOrEmpty(mapActor.DisplayName)) return mapActor.DisplayName;
-            if (id == account.Game.character.id && !string.IsNullOrEmpty(account.Game.character.Name)) return account.Game.character.Name;
-            lock (sync) { CombatFighter fighter; if (fighters.TryGetValue(id, out fighter) && !string.IsNullOrEmpty(fighter.Name)) return fighter.Name; }
+            if (mapActor != null && !string.IsNullOrWhiteSpace(mapActor.DisplayName)) return mapActor.DisplayName.Trim();
+            if (id == account.Game.character.id && !string.IsNullOrWhiteSpace(account.Game.character.Name)) return account.Game.character.Name.Trim();
+            lock (sync) { CombatFighter fighter; if (fighters.TryGetValue(id, out fighter) && !string.IsNullOrWhiteSpace(fighter.Name)) return fighter.Name.Trim(); }
             return "Combattant #" + id;
         }
         /// <summary>Ajoute une ligne au journal puis lève <see cref="JournalEntryAdded"/> hors du verrou.</summary>
