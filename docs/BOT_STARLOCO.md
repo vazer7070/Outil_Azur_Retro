@@ -1352,7 +1352,7 @@ Ce que le client appelle « buff » recouvre deux choses distinctes, et le bot g
   - `CombatFighter.BaseResistances` garde les sept résistances dans l'ordre du client (neutre, terre, feu, eau, air en %, puis esquive PA et esquive PM), lues dans le `GM` de combat aux indices de `Game.onMovement` : champs 17 à 23 pour un joueur (niveau au champ 8), 11 à 17 pour un percepteur (niveau au champ 7), 15 à 21 pour un monstre ou une créature si l'entrée a plus de 18 champs. Sinon elles viennent du grade de `monsters.xml`, comme `getMonstersText(id)["g" + grade]`. `Fights.GetResistances(id)` y ajoute les bonus 27 et 28 ; il renvoie `null` quand ni le serveur ni les textes ne donnent de résistance, plutôt que des zéros.
   - `CombatFighter.Level`, `TemplateId` et `Grade` : niveau du `GM` pour un joueur ou un percepteur, niveau du grade pour un monstre ; -1 s'il est inconnu.
   - Durée : comme `Effect.initialize`, une durée négative ou d'au moins 63 tours est infinie (`FightEffect.IsInfinite`). `RemainingText` reprend `getTurnCountStr` : « n tours » (`TURNS`), « dernier tour » (`LAST_TURN`) dans la colonne de la fiche ou « 1 tour » (`TURN`) dans la description, « Infini » (`INFINIT`), rien pour 0.
-  - Texte : `FightEffect.Describe()` suit `Effect.description`, c'est-à-dire le motif de `effects.xml` avec ses paramètres (`ItemEffects.Describe`), puis la durée entre parenthèses. Le journal écrit « <nom> : <description>. ». Sans textes du client : « Effet 112 : 5 (3 tours) ». Un effet sans texte (motif vide ou `NOTHING`) donne « effet <numéro> » dans le journal.
+  - Texte : `FightEffect.Describe()` suit `Effect.description`, c'est-à-dire le motif de `effects.xml` avec ses paramètres (`ItemEffects.Describe`), puis la durée entre parenthèses. Le journal écrit « <nom> : <description>. ». Sans textes du client : « Effet 112 : 5 (3 tours) ». Un effet sans texte (motif vide ou `NOTHING`) donne « effet <numéro> » dans le journal. Les noms des combattants y sont écrits sans espace de bord (`Fights.NameOf`) : certains noms de `monsters.xml` finissent par une espace.
   - `FightEffect.SpellName` et `SpellDescription` viennent de `spells.xml` pour le sort que porte `GIE`.
   - États : `Fights.GetStateName(n)` lit `states.xml` (`ST[n].n`, `getStateText` du client) ; le journal écrit « entre dans l'état Porté » au lieu du numéro, qui reste écrit sans textes.
   - Invoqués : après avoir réinjecté l'entrée `GM` de `GA;147`, `180`, `181` ou `780`, le bot marque le combattant comme le fait `Game.onMovement(…, true)`. Seuls les types -1 (créature) et -2 (monstre) reçoivent `CombatFighter.IsSummoned` ; l'acteur de `180`, `181` et `780` est gardé dans `SummonerId`. Un double (`180`, type de classe) garde son invocateur sans le drapeau, `185` ne marque rien, `147` marque sans invocateur. Le drapeau survit aux `GM` de mise à jour.
@@ -1391,7 +1391,7 @@ Ce que le client appelle « buff » recouvre deux choses distinctes, et le bot g
 - `GetShownEffects` sans doublon `GIE` / `GA` ;
 - niveau et résistances du `GM` d'un joueur, du grade d'un monstre, monstre sans textes, esquives `160`, `161`, `163`, champs illisibles ignorés ;
 - nom d'état de `states.xml` et numéro sans texte ;
-- `GA;181`, `180`, `185`, `147`, drapeau gardé après un `GM`, paquets mal formés ;
+- `GA;181`, `180`, `185`, `147`, drapeau gardé après un `GM`, nom de l'invoqué sans espace de bord dans le journal, paquets mal formés ;
 - fin des effets au `GTS` qui suit le tour du porteur, `GA;132`.
 
 `BotCombatSmoke` suit la même règle de durée pour la portée. `BotFightUiSmoke` vérifie dans une fenêtre de jeu invisible :
@@ -1413,3 +1413,17 @@ Limites :
 - le nombre de créatures invocables (26) est laissé au serveur ;
 - l'infobulle d'un portrait survolé n'est pas remise à jour tant que la souris ne bouge pas ;
 - les captures n'ont pas été comparées au client en jeu.
+
+Passage réel du 17 décembre 2026 (StarLoco local, scénario x10 de `BotStarLocoLiveSmoke`, `AZUR_STARLOCO_SCENARIOS=x10`). Sur la carte 164, un personnage inventé de niveau 1 connaît Guide de Bravoure (147), Sac Animé (41) et Accélération (55), écrits dans la base avec un bonbon 989 en position 25 (un effet 125 de +10 au format des objets). A le défie et passe ses tours ; le personnage joue avec sa fenêtre de jeu.
+
+- Hors combat : le bonbon arrive dans `ASK`. La barre montre une seule case de 20 × 20, celle de la position 25 ; son infobulle donne le nom de l'objet puis « +10 en vitalité » ; un clic ouvre la fiche de l'objet sous la case, un second la referme ; le raccourci `BUFF` cache la barre puis la remontre. Aucun paquet d'objet (`O…`) n'est envoyé.
+- `GS` : la barre reste en combat, hors de la ligne de temps.
+- Tour 1 : `GA;112;<lanceur>;<lanceur>,<valeur>,2` et `GIE112;<lanceur>;<valeur>;;;;2;147` (valeur 1 ou 2 selon le jet). Le chat écrit la durée annoncée (« +2 de dommages (2 tours) »), le bot garde 3 tours comme `Fighter.addBuff`, et les deux bots donnent ce bonus de dommages au lanceur. Sac Animé : `GA;181;<lanceur>;+<cellule>;1;0;-100;237;-2;1144^100;1;-1;-1;-1;…` puis `GA;999;<lanceur>;GTL|<lanceur>|-100|<A>`. Les deux bots marquent l'invoqué (modèle 237, niveau 1 du grade) et les deux lignes de temps le rangent après son invocateur, à 80 % sur le fond des invocations. Sa fiche : « Effets Sac Animé (Niv.1) », 51 PV, 5 PA, 6 PM, « Créature invoquée (<lanceur>) », résistances du grade (30, 10, 20, 5 et 15 %), esquives à 0 %. La fiche du lanceur liste Guide de Bravoure avec son icône composée et « 3 tours » ; le survol de son portrait pose l'icône au-dessus de lui.
+- Fin du tour 1 : la colonne « Boost » de « Bonus aux dégâts » dans `As` vaut le bonus du bot, qui compte encore 2 tours.
+- Tour 2 : `GA;128;<lanceur>;<lanceur>,1,1` et `GIE128;<lanceur>;1;;;;1;55` donnent 4 PM aussitôt, gardés 2 tours. À la fin du tour, `GTM` annonce 6 PA et 4 PM et les deux bonus restent.
+- Tour 3 : 6 PA et 4 PM, comme `GTM`. À la fin du tour, les deux bonus finissent chez le bot quand le serveur les retire (« Boost » à 0, `GTM` à 3 PM).
+- Au début de chaque tour, les PA et les PM du bot sont ceux du dernier `GTM`, pour deux puis trois combattants.
+- Un second clic sur le portrait du lanceur referme sa fiche, le suivant la rouvre ; elle ne liste alors plus que l'effet d'échange de places que le Sac Animé pose sur son invocateur (`GIE765;<lanceur>;0;;;;5;440`, encore 3 tours). L'abandon (`GE`) ferme la fiche et cache la ligne de temps.
+- Compte, personnage et bonbon sont supprimés de la base ensuite (relecture : 0 ligne). Les captures `27-reel-x10-envoutement`, `-invoque` et `-fiche` sont prises dans un dossier hors du dépôt, non versionnées.
+
+Ce passage a montré une espace avant le point de « invoque Sac Animé . » (nom de `monsters.xml`), corrigée dans `Fights.NameOf`. Il ne rejoue pas l'usage d'un bonbon (`OU`) ni son décompte : StarLoco ne retire un tour aux bonbons (`calculTurnCandy`) qu'après un combat qui n'est pas un défi, et `OM` / `OR` ne sont vérifiés que par `BotFightUiSmoke`. Les états, un double (`GA;180`) et les résistances d'un joueur ne sont pas rejoués non plus.
