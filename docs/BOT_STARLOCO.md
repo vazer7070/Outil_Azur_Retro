@@ -1389,4 +1389,4 @@ Passage réel du 10 novembre 2026 (StarLoco local, scénario x37 de `BotStarLoco
 - **Ignorer puis reprendre.** Dans la fenêtre de A, « Ignorer pour la session » du menu de C n'envoie aucun paquet et écrit la ligne du chat. Le défi de C reçoit `GA902<C>` d'office (C lit `GA;902`), son message privé arrive (`cMKF`) et reste caché, un message privé vers lui est refusé sur place. Le menu montre alors « (Ignoré(e)) » et « Ne plus ignorer ce joueur » : après ce clic, toujours sans paquet, le message privé de C est affiché et son défi attend la réponse de A.
 - **Mise à la porte.** Non jouée : le scénario compte les lignes de la table statique `houses` (zéro) et l'écrit dans son résultat.
 
-Compte et personnage ont été supprimés ensuite.
+Compte et personnage ont été supprimés ensuite. Le scénario a été rejoué le 17 décembre 2026, après la fusion de la branche de travail dans le lot, avec le même résultat (mise à la porte toujours non jouée, faute de maison).
